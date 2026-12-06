@@ -17,6 +17,12 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
   (`--walk` exists but needs `--motion` and has had the least testing).
 - Provided as is, without warranty (Apache-2.0).
 
+## Docs
+
+- [docs/setup.md](docs/setup.md): from a fresh PC to a running launcher (install, certificate, patches, IK cache, hand server, USB, checks)
+- [docs/operation.md](docs/operation.md): standing start, hanging start, walking, stopping, emergencies, terminology
+- [docs/troubleshooting.md](docs/troubleshooting.md): messages and what they mean
+
 ## What is here
 
 | Path | Role |

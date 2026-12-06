@@ -1,0 +1,96 @@
+# Operation
+
+**Not verified on a real robot in this form.** Everything below is read from the code and the on-screen texts; the
+order of steps is the order the code enforces. Do the first runs with the G1 **hanging from a rig**, with a **safety
+person holding the remote** who can put the robot into damping or cut power at any moment.
+Prerequisite: [setup.md](setup.md) is done and `quest_launcher.py` is running.
+
+## Words you will see
+
+| Word | Meaning |
+|---|---|
+| ai | Unitree's stock whole-body motion controller (name reported by the MotionSwitcher). While it runs the legs balance |
+| debug mode | ai is released; nothing controls the legs. The whole body is limp unless a program or the rig holds it |
+| damping / zero torque | Limp states of the robot (FSM 1 / 0). Damping is the emergency stop used here |
+| `rt/arm_sdk` / `rt/lowcmd` | The two DDS topics the arms can be commanded on. With ai running: `rt/arm_sdk` (**standing**, `--motion`). Released: `rt/lowcmd` (**hanging**) |
+| SAFE / ARMED | Gripper states. SAFE holds the current angle and ignores the trigger. ARMED follows the trigger |
+| clutch | The arm follows only while you squeeze the middle finger (grip) button; releasing stops it where it is |
+| pass-through | The Quest shows the real room through its cameras (you look at the real robot) |
+
+You can read the current command path any time (no motion):
+
+```bash
+$G1TC_PY scripts/teleop/mode_check.py --iface <wired-iface>
+# Motion controller: ai | debug | unknown
+# Command path: rt/arm_sdk (with --motion) | rt/lowcmd (without --motion)
+# Arm motors: enabled | disabled | unknown
+```
+
+The arms only move if the **command path matches the state** and the **arm motors are enabled**; otherwise they fail silently.
+
+## A. Standing start (ai keeps the legs; arms only)
+
+This is the only start offered on the reception page.
+
+1. Hang the G1 for the first test and put it in **Regular mode** with the remote (ready state, then R1+X).
+   The page checks that ai is running and refuses otherwise.
+2. Open `https://<PC IP>:8013` on the Quest. The header shows posture, FSM, ai, motors, teleop and gripper results.
+3. **Gripper check (optional but recommended)** in section 2 of the page: *Inspect* first (no motion). Move on only
+   if the last line is `OK`. Open/close test, grasp test and calibration are separate buttons and each has its own
+   confirmation boxes. Details: `scripts/teleop/gripper_check.py` docstring.
+4. In the teleop section choose **Arm + gripper** and tick the three confirmations (standing under ai, clear of the arms,
+   a safety person holds the remote). The page starts `launch_on_damping.py --motion`, which first checks:
+   state watchdog patch applied, IK cache exists, teleop not already running, `rt/lowstate` arriving, ai running and
+   the robot standing. Any failure is shown as `Not started: <reason>`; fix it, do not work around it.
+5. **Right after startup both arms move slowly to the zero pose** (upstream safe-startup, 2 rad/s). Keep the arms' reach clear.
+6. Open the link the page shows (`https://<PC IP>:8012/?ws=wss://<PC IP>:8012`) in the Quest browser. Use
+   `?ws=` exactly as shown; without it nothing arrives. Press **Virtual Reality** to enter pass-through.
+7. **Arm tracking:** press *Reserve start* in the panel (it checks teleop is waiting and the arm motors are powered; the
+   reservation expires after 60 s). In pass-through, align the controllers with the arms, then squeeze the middle
+   finger (grip) button; the check is repeated and tracking starts. The terminal alternative is `teleop_cmd.py start --iface <iface>`.
+8. **While tracking:** left grip = left arm, right grip = right arm; release to stop where it is. Re-squeezing adds only
+   the motion since the squeeze (the arm does not jump). If Quest data stops for 0.3 s it is treated as released.
+9. **Gripper:** press **A** on the right controller (X for left-only) to toggle SAFE and ARMED; only while ARMED does
+   the trigger move the gripper. The page has the same buttons. The hand speed is capped (default 2.0 rad/s; see
+   `scripts/teleop/dex1_server/README.md`).
+10. **Stop:** hold **left Y for 1 s** in pass-through, or press *End teleop* in the Quest panel, or `teleop_cmd.py stop`.
+    The arms return to the initial pose first (about 5 s), then the process exits. Do not cut the link meanwhile.
+    If it does not exit within 30 s the safety person stops it with the remote or cuts power.
+
+### Emergency
+
+- The safety person puts the robot in **damping** with the remote. The reception page also has a *Damping mode* button.
+- Teleop stops sending commands and exits if `rt/lowstate` is stale (the state watchdog patch), and pauses if the Quest data goes stale.
+- Software stops are not a safety function. Rely on the remote and the power cut.
+
+## B. Hanging start (ai released; arms on `rt/lowcmd`)
+
+Not offered on the page; use a terminal. **Releasing ai makes the whole body go limp**: the robot must hang in the rig.
+
+```bash
+# 1. release ai (retries internally; whole body goes limp)
+$G1TC_PY scripts/teleop/mode_check.py --iface <iface> --release        # "Released (debug state)" or "Already in debug state"
+# 2. wait for damping or a stable zero-torque debug state, then launch (waits up to 600 s)
+$G1TC_PY scripts/teleop/launch_on_damping.py --iface <iface> --arm G1_29 --xr-dir ~/g1-teleop-console/xr_teleoperate --log ~/teleop.log
+```
+
+It launches once the arm motors are enabled (damping from the remote) or once the zero-torque debug state has lasted 2 s.
+Then continue from step 5 of section A. When done, stop teleop first, then restore ai with
+`mode_check.py --iface <iface> --restore` (only with teleop stopped; whether the restore behaves correctly is **unverified**).
+
+## C. Walking (`--walk`)
+
+Standing mode plus the upstream sticks: left stick = forward/back/sideways (max 0.3 m/s), right stick = turn (max 0.3 rad/s).
+The page's *Arm + gripper + walking* start asks for different confirmations (harness removed, 2 m of free flat floor, a safety
+person who can damp at once). This is the **least tested** path; do not use it before standing mode works for you.
+
+## D. Standing without the page
+
+```bash
+$G1TC_PY scripts/teleop/launch_on_damping.py --iface <iface> --arm G1_29 --xr-dir ~/g1-teleop-console/xr_teleoperate --motion --log ~/teleop.log
+```
+
+## E. Where things are written
+
+Logs and outputs go to `~/g1-teleop-console/logs/` (`G1TC_LOG_DIR`): `launch_<time>.out`, `quest_gripper_<time>.out`,
+`gripper_<test>_<side>_<time>.csv`. The state monitor writes `/tmp/g1tc_g1_state.json`.
