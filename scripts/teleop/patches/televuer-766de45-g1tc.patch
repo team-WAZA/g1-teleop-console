@@ -1,0 +1,52 @@
+ src/televuer/televuer.py | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+diff --git a/src/televuer/televuer.py b/src/televuer/televuer.py
+index 1250131..8310b39 100644
+--- a/src/televuer/televuer.py
++++ b/src/televuer/televuer.py
+@@ -6,6 +6,7 @@ import asyncio
+ import threading
+ import cv2
+ import os
++import time
+ from pathlib import Path
+ from typing import Literal
+ 
+@@ -139,6 +140,9 @@ class TeleVuer:
+         self.left_arm_pose_shared = Array('d', 16, lock=True)
+         self.right_arm_pose_shared = Array('d', 16, lock=True)
+         self.motion_data_ready_shared = Value('b', False, lock=True)
++        # PATCH(last-motion-time): time (time.monotonic) the last pose event arrived. Vuer runs in a child process, so this lives in a shared value.
++        # Upstream motion_data_ready never goes back to false once set, so a dropout is undetectable (read by teleop xr-stale-stop and loop-csv)
++        self.last_motion_time_shared = Value('d', 0.0, lock=True)
+         if self.use_hand_tracking:
+             self.left_hand_position_shared = Array('d', 75, lock=True)
+             self.right_hand_position_shared = Array('d', 75, lock=True)
+@@ -264,6 +268,7 @@ class TeleVuer:
+             extract_controllers(right_controller, "right")
+             with self.motion_data_ready_shared.get_lock():
+                 self.motion_data_ready_shared.value = True
++            self.last_motion_time_shared.value = time.monotonic()  # PATCH(last-motion-time)
+         except:
+             pass
+ 
+@@ -312,6 +317,7 @@ class TeleVuer:
+             extract_hands(right_hand, "right")
+             with self.motion_data_ready_shared.get_lock():
+                 self.motion_data_ready_shared.value = True
++            self.last_motion_time_shared.value = time.monotonic()  # PATCH(last-motion-time)
+ 
+         except:
+             pass
+@@ -869,6 +875,11 @@ class TeleVuer:
+         with self.right_ctrl_bButton_shared.get_lock():
+             return self.right_ctrl_bButton_shared.value
+ 
++    @property
++    def last_motion_time(self):
++        """float, time.monotonic() of the last controller/hand event (0.0 = none yet). PATCH(last-motion-time)"""
++        return self.last_motion_time_shared.value
++
+     @property
+     def motion_data_ready(self):
+         """bool, whether at least one hand or controller motion data event has been received."""

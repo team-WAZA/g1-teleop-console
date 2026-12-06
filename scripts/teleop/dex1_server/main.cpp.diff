@@ -1,0 +1,201 @@
+--- a/main.cpp (unitreerobotics/dex1_1_service ced3216)
++++ b/main.cpp (this repository)
+@@ -1,3 +1,8 @@
++#include <sstream>
++#include <climits>
++#include <cstdlib>
++#include <chrono>
++#include <algorithm>
+ #include <unitree/idl/go2/MotorCmds_.hpp>
+ #include <unitree/idl/go2/MotorStates_.hpp>
+ #include <unitree/common/thread/thread.hpp>
+@@ -17,6 +22,10 @@
+ #include <string>
+ #include <filesystem>
+ 
++#ifndef G1TC_DEX1_MAX_DQ
++#define G1TC_DEX1_MAX_DQ 2.0f   // rad/s; override with -DG1TC_DEX1_MAX_DQ=<value>f
++#endif
++
+ // Function to list available serial ports
+ std::vector<std::string> getAvailableSerialPorts() {
+     std::vector<std::string> ports;
+@@ -47,6 +56,11 @@
+         : id_(id), serial_(serial), cmdTopic_(cmdTopic), stateTopic_(stateTopic) {
+ 
+         cmd_.id = id_;
++        cmd_.q = cmd_.dq = cmd_.tau = cmd_.kp = cmd_.kd = 0.0f;
++        cmd_.timeout = 0;
++        state_.q = state_.dq = state_.tau = 0.0f;
++        state_.temp = 0;
++        state_.merror = 0;
+         cmd_.motorType = MotorType::M4010;
+         cmd_.mode = queryMotorMode(cmd_.motorType, MotorMode::BRAKE);
+         state_.motorType = cmd_.motorType;
+@@ -66,6 +80,7 @@
+             cmd_.mode = queryMotorMode(cmd_.motorType, MotorMode::BRAKE);
+             cmd_.kp = cmd_.kd = cmd_.q = cmd_.dq = cmd_.tau = 0.0f;
+             cmd_.timeout = 1;
++            q_lim_ready_ = false;
+         } 
+         else {
+             auto& msg = sub_->msg_.cmds()[0];
+@@ -76,13 +91,36 @@
+             cmd_.dq = msg.dq() * gear_ratio_;
+             cmd_.tau = msg.tau() / gear_ratio_;
+             cmd_.timeout = 0;
++            if (!state_ok_) {
++                cmd_.kp = cmd_.kd = cmd_.tau = cmd_.q = cmd_.dq = 0.0f;
++            } else {
++                const auto now_ = std::chrono::steady_clock::now();
++                if (!q_lim_ready_) { q_lim_ = state_.q / gear_ratio_; q_lim_t_ = now_; q_lim_ready_ = true; }
++                float dt_ = std::chrono::duration<float>(now_ - q_lim_t_).count();
++                q_lim_t_ = now_;
++                dt_ = std::min(std::max(dt_, 0.0f), 0.02f);
++                const float want_ = std::min(std::max((float)msg.q(), kQMin), kQMax);
++                const float step_ = kMaxDq * dt_;
++                q_lim_ += std::min(std::max(want_ - q_lim_, -step_), step_);
++                cmd_.q = q_lim_ * gear_ratio_;
++                cmd_.dq = 0.0f;
++            }
+         }
+ 
+-        serial_->sendRecv(&cmd_, &state_);
++        const bool ok = serial_->sendRecv(&cmd_, &state_);
++        if (!ok && (++fail_count_ % 500) == 1)
++            spdlog::warn("[id {}] sendRecv failed (count {}), last q {:.4f}", id_, fail_count_, state_.q / gear_ratio_);
++        if (ok) state_ok_ = true;
++        if (ok && state_.merror != last_merror_) {
++            spdlog::warn("[id {}] MError 0x{:x} -> 0x{:x}, q {:.4f}, temp {}, cmd q {:.4f} kp {:.3f} timeout {}", id_, last_merror_, state_.merror, state_.q / gear_ratio_, state_.temp, cmd_.q / gear_ratio_, cmd_.kp, cmd_.timeout);
++            last_merror_ = state_.merror;
++        }
+         if (pub_->trylock()) {
+             pub_->msg_.states()[0].q() = state_.q / gear_ratio_;
+             pub_->msg_.states()[0].dq() = state_.dq / gear_ratio_;
+             pub_->msg_.states()[0].tau_est() = state_.tau * gear_ratio_;
++            pub_->msg_.states()[0].temperature() = static_cast<uint8_t>(std::clamp(state_.temp, 0, 255));
++            pub_->msg_.states()[0].reserve()[0] = static_cast<uint32_t>(state_.merror);
+             pub_->unlockAndPublish();
+         }
+     }
+@@ -93,6 +131,16 @@
+     std::shared_ptr<SerialPort> serial_;
+     MotorCmd cmd_;
+     MotorData state_;
++    int last_merror_ = 0;
++    unsigned long fail_count_ = 0;
++    // LIMIT: rate limit of the commanded q [output rad/s]. Default 2.0 (one full-stroke round trip >= ~5 s). Raise it only at build time:
++    // G1TC_DEX1_MAX_DQ=5.5 bash build.sh  (see README.md). Client speed tiers above this value are clamped to it.
++    static constexpr float kMaxDq = G1TC_DEX1_MAX_DQ;      // output rad/s (compile-time, no runtime override)
++    static constexpr float kQMin = 0.05f, kQMax = 5.2f;    // commanded q is clamped to this range (output rad)
++    float q_lim_ = 0.0f;
++    bool q_lim_ready_ = false;
++    bool state_ok_ = false;
++    std::chrono::steady_clock::time_point q_lim_t_;
+     std::shared_ptr<unitree::robot::SubscriptionBase<unitree_go::msg::dds_::MotorCmds_>> sub_;
+     std::shared_ptr<unitree::robot::RealTimePublisher<unitree_go::msg::dds_::MotorStates_>> pub_;
+     std::unique_ptr<unitree::common::RecurrentThread> thread_;
+@@ -119,8 +167,9 @@
+     // Set up DDS publishers and subscribers for each detected motor
+     void runDDS() {
+         // Initialize DDS for each detected motor
+-        for (auto& [id, motor_info] : motors_) {
+-            std::string side = (id == 0) ? "right" : "left";
++        for (auto& [slot, motor_info] : motors_) {
++            const int id = motor_info.motor_id;
++            std::string side = (slot == 0) ? "right" : "left";
+             std::string cmdTopic = "rt/dex1/" + side + "/cmd";
+             std::string stateTopic = "rt/dex1/" + side + "/state";
+             motor_info.unit = std::make_unique<MotorUnit>(id, motor_info.serial, cmdTopic, stateTopic);
+@@ -131,8 +180,9 @@
+         char key;
+         int total = motors_.size();
+         int index = 1;
+-        for (auto& [id, motor_info] : motors_) {
+-            std::string side = (id == 0) ? "right" : "left";
++        for (auto& [slot, motor_info] : motors_) {
++            const int id = motor_info.motor_id;
++            std::string side = (slot == 0) ? "right" : "left";
+             spdlog::info("========== Motor Calibration (Motor {} (index) of {} (total)) ==========", index, total);
+             spdlog::info("  - Motor ID: {}, \t Side: {}, \t Port: {}", id, side, motor_info.port_name);
+             spdlog::info("Please manually close the gripper tightly. \n \t\t\t\t Then press 's' + Enter to calibrate, or any other key to skip.");
+@@ -159,6 +209,7 @@
+         std::shared_ptr<SerialPort> serial;
+         std::string port_name;
+         std::unique_ptr<MotorUnit> unit;
++        int motor_id = -1;
+     };
+ 
+     std::map<int, MotorInfo> motors_; // key: motor id, value: MotorInfo(serial, port name, MotorUnit)
+@@ -176,22 +227,24 @@
+ 
+         // ===================== Silence begin =====================
+ 
+-        for (const auto& port : ports) {
++        for (size_t slot = 0; slot < ports.size() && slot < 2; ++slot) {
++            const auto& port = ports[slot];
++            if (port.empty() || port == "-") continue;
+             auto serial = std::make_shared<SerialPort>(port.c_str());
+-            for (int id = 0; id <= 1; ++id) {
++            for (int id = 0; id <= 14; ++id) {
+                 MotorCmd cmd;
+                 MotorData data;
+                 cmd.motorType = MotorType::M4010;
+                 cmd.id = id;
+                 cmd.mode = queryMotorMode(cmd.motorType, MotorMode::FOC);
++                // MotorCmd() leaves q/dq/tau/kp/kd/timeout uninitialized: zero them so the detection frame cannot move the hand.
++                cmd.q = cmd.dq = cmd.tau = cmd.kp = cmd.kd = 0.0f;
++                cmd.timeout = 0;
+                 data.motorType = cmd.motorType;
+                 usleep(200);
+                 if (serial->sendRecv(&cmd, &data)) {
+-                    if (motors_.count(id)) {
+-                        spdlog::warn("Duplicate motor ID {} detected on port {}. Skipping!", id, port);
+-                        continue;
+-                    } 
+-                    motors_[id] = { serial, port, nullptr };
++                    motors_[(int)slot] = { serial, port, nullptr, id };
++                    break;
+                 }
+             }
+         }
+@@ -206,8 +259,9 @@
+         
+         if (!motors_.empty()) {
+             spdlog::info("Detected motors:");
+-            for (const auto& [id, motor_info] : motors_) {
+-                std::string side = (id == 0) ? "right" : "left";
++            for (const auto& [slot, motor_info] : motors_) {
++                const int id = motor_info.motor_id;
++                std::string side = (slot == 0) ? "right" : "left";
+                 std::string cmdTopic = "rt/dex1/" + side + "/cmd";
+                 std::string stateTopic = "rt/dex1/" + side + "/state";
+                 spdlog::info("  - Motor ID: {} \t Side: {} \t Port: {} \t cmdTopic: {} \t stateTopic: {}", id, side, motor_info.port_name, cmdTopic, stateTopic);
+@@ -220,7 +274,18 @@
+     auto vm = param::helper(argc, argv);
+     unitree::robot::ChannelFactory::Instance()->Init(0, vm["network"].as<std::string>());
+ 
+-    std::vector<std::string> ports = getAvailableSerialPorts();
++    // slot 0 = right, slot 1 = left. The SDK cannot open a symlink, so resolve with realpath.
++    std::vector<std::string> ports;
++    {
++        std::string spec = std::getenv("DEX1_PORTS") ? std::getenv("DEX1_PORTS") : "/dev/rcom_ch1,/dev/rcom_ch2";
++        std::stringstream ss(spec);
++        std::string item;
++        while (std::getline(ss, item, ',')) {
++            char buf[PATH_MAX];
++            ports.push_back((item == "-" || item.empty()) ? "-" : (realpath(item.c_str(), buf) ? std::string(buf) : item));
++        }
++        spdlog::info("Ports (right,left): {}", fmt::join(ports, ", "));
++    }
+     if (ports.empty()) {
+         spdlog::warn("No ttyUSB serial ports found.");
+         return 0;
+@@ -233,6 +298,7 @@
+         return 0;
+     }
+ 
++    if (std::getenv("DEX1_DETECT_ONLY")) { spdlog::info("DETECT-ONLY: exiting before runDDS."); return 0; }
+     server.runDDS();
+     spdlog::info("Dex1-1 Gripper Server started.");
+ 

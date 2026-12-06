@@ -1,0 +1,34 @@
+G1 Teleop Console
+Copyright 2026 the g1-teleop-console authors
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This repository builds on software published by Unitree Robotics. It does not
+contain any of that software's source files, except as noted for the hand server.
+
+1. xr_teleoperate  (https://github.com/unitreerobotics/xr_teleoperate)
+   Apache License 2.0. Pinned commit: 845b25a.
+   scripts/teleop/patches/xr_teleoperate-845b25a-g1tc.patch is a MODIFICATION of
+   it, distributed as a diff only. Applying the patch produces a modified work;
+   the modified files carry a "PATCH" tag at each changed site. Unitree's
+   copyright and license notices in the upstream files are unchanged.
+   scripts/teleop/g1tc_teleop.py and scripts/teleop/state_watchdog_patch.py run
+   on top of an xr_teleoperate checkout and do not copy its code.
+
+2. televuer  (https://github.com/unitreerobotics/televuer)
+   MIT License. Pinned commit: 766de45.
+   scripts/teleop/patches/televuer-766de45-g1tc.patch is a modification
+   distributed as a diff only.
+
+3. dex1_1_service  (https://github.com/unitreerobotics/dex1_1_service)
+   BSD 3-Clause License. Base commit: ced3216.
+   scripts/teleop/dex1_server/main.cpp is a modified copy of its main.cpp;
+   main.cpp.diff shows the changes. Unitree's license text is kept in
+   scripts/teleop/dex1_server/LICENSE.
+
+4. unitree_sdk2 / unitree_sdk2_python
+   Used as dependencies (LocoClient, MotionSwitcherClient, DDS topics
+   rt/lowstate, rt/lowcmd, rt/arm_sdk). Not included. Install them from
+   Unitree under their own licenses.
+
+"Unitree" and "G1" are names of Unitree Robotics products. This project is
+independent and is not affiliated with or endorsed by Unitree Robotics.

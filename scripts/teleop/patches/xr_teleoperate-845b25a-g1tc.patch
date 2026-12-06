@@ -1,0 +1,624 @@
+ teleop/robot_control/robot_arm.py | 146 ++++++++++++++++++++++++++++---
+ teleop/teleop_hand_and_arm.py     | 176 +++++++++++++++++++++++++++++++++-----
+ teleop/utils/episode_writer.py    |   2 +
+ teleop/utils/motion_switcher.py   |  35 +++++++-
+ 4 files changed, 324 insertions(+), 35 deletions(-)
+diff --git a/teleop/robot_control/robot_arm.py b/teleop/robot_control/robot_arm.py
+index d7d074f..793f039 100644
+--- a/teleop/robot_control/robot_arm.py
++++ b/teleop/robot_control/robot_arm.py
+@@ -1,4 +1,7 @@
+ import numpy as np
++import os
++import signal
++import sys
+ import threading
+ import time
+ from enum import IntEnum
+@@ -20,6 +23,67 @@ kTopicLowCommand_Debug  = "rt/lowcmd"
+ kTopicLowCommand_Motion = "rt/arm_sdk"
+ kTopicLowState = "rt/lowstate"
+ 
++# PATCH(state-watchdog): if rt/lowcmd keeps being sent while rt/lowstate is stale,
++# every joint jumps at saturated torque to the target frozen before the dropout when communication recovers.
++#
++# Failure mode: if the wired LAN drops while teleop is running, teleop
++# keeps sending at 250Hz without checking freshness, and on reconnect all 29 joints move at
++# maximum torque at once with leg kp=300 / arm kp=80.
++# The speed limit of the arm's clip_arm_q_target() is also defeated: its reference,
++# get_current_dual_arm_q(), is frozen at the dropout, so it sees zero deviation.
++#
++# So merely stopping transmission is not enough (it would resume on reconnect).
++# On detection, kill the whole process and let a human check the state before restarting.
++STATE_WATCHDOG_TIMEOUT_S = 0.2
++
++
++def _state_watchdog_fail_closed(age_s):
++    """On detecting an rt/lowstate dropout, stop sending and force-kill the whole process.
++
++    No automatic recovery on reconnect (intentional fail-closed).
++    """
++    message = ("[state-watchdog] rt/lowstate was silent for %.3f s "
++               "(threshold %.3f s). Stopping rt/lowcmd and force-exiting. "
++               "It will not recover automatically on reconnect. Check the robot state "
++               "before restarting." % (age_s, STATE_WATCHDOG_TIMEOUT_S))
++    try:
++        logger_mp.error(message)
++    except BaseException:
++        pass
++    try:
++        print(message, file=sys.stderr, flush=True)
++    except BaseException:
++        pass
++    # Leftover child processes keep holding ports such as 8012 and block the next launch.
++    try:
++        import multiprocessing
++        for child in multiprocessing.active_children():
++            try:
++                child.kill()
++            except BaseException:
++                pass
++    except BaseException:
++        pass
++    try:
++        me = os.getpid()
++        for entry in os.listdir("/proc"):
++            if not entry.isdigit():
++                continue
++            try:
++                with open("/proc/" + entry + "/stat", encoding="utf-8") as handle:
++                    ppid = int(handle.read().rsplit(")", 1)[1].split()[1])
++            except BaseException:
++                continue
++            if ppid == me:
++                try:
++                    os.kill(int(entry), signal.SIGKILL)
++                except BaseException:
++                    pass
++    except BaseException:
++        pass
++    os._exit(1)
++
++
+ G1_29_Num_Motors = 35
+ G1_23_Num_Motors = 35
+ H1_2_Num_Motors = 35
+@@ -32,7 +96,8 @@ R1_A7_Num_Motors = 35
+ class MotorState:
+     def __init__(self):
+         self.q = None
+-        self.dq = None
++        self.dq = None  # PATCH(arm-tau-store): tau_est is added below
++        self.tau_est = None
+ 
+ class G1_29_LowState:
+     def __init__(self):
+@@ -91,7 +156,10 @@ class G1_29_ArmController:
+         self.kd_wrist = 1.5
+ 
+         self.all_motor_q = None
+-        self.set_arm_velocity_limit()
++        # PATCH(safe-startup): speed limit for moving to the zero pose right after startup. Upstream default is 30.0.
++        # Restored to 30.0 in teleop_hand_and_arm.py when tracking starts (r)
++        # (speed-restore patch). Apply both together.
++        self.set_arm_velocity_limit(2.0)
+         self.control_dt = 1.0 / 250.0
+ 
+         if self.motion_mode:
+@@ -158,10 +226,13 @@ class G1_29_ArmController:
+                 lowstate = G1_29_LowState()
+                 for id in range(G1_29_Num_Motors):
+                     lowstate.motor_state[id].q  = msg.motor_state[id].q
+-                    lowstate.motor_state[id].dq = msg.motor_state[id].dq
++                    lowstate.motor_state[id].dq = msg.motor_state[id].dq  # PATCH(arm-tau-store): tau_est is copied below too
++                    lowstate.motor_state[id].tau_est = msg.motor_state[id].tau_est
+                 self.lowstate_buffer.SetData(lowstate)
+                 self.mode_machine = msg.mode_machine
+                 self.lowstate_sub_ready = True
++                # PATCH(state-watchdog): receive time, used for the freshness check on the send side.
++                self.lowstate_last_time = time.time()
+             time.sleep(0.002)
+ 
+     def clip_arm_q_target(self, target_q, velocity_limit):
+@@ -192,7 +263,16 @@ class G1_29_ArmController:
+                 self.msg.motor_cmd[id].dq = 0
+                 self.msg.motor_cmd[id].tau = arm_tauff_target[idx]   
+ 
+-            self.msg.crc = self.crc.Crc(self.msg)
++            # PATCH(state-watchdog): no send while lowstate is stale.
++            # Continuing to send commands that cannot arrive makes the arms jump on reconnect,
++            # so cut off here and force-exit (fail-closed).
++            _wd_last = getattr(self, "lowstate_last_time", None)
++            if _wd_last is not None:
++                _wd_age = time.time() - _wd_last
++                if _wd_age > STATE_WATCHDOG_TIMEOUT_S:
++                    _state_watchdog_fail_closed(_wd_age)
++
++            self.msg.crc = self.crc.Crc(self.msg)  # PATCH(state-watchdog)
+             self.lowcmd_publisher.Write(self.msg)
+ 
+             current_time = time.time()
+@@ -222,8 +302,12 @@ class G1_29_ArmController:
+         '''Return current state q of the left and right arm motors.'''
+         return np.array([self.lowstate_buffer.GetData().motor_state[id].q for id in G1_29_JointArmIndex])
+     
++    def get_current_dual_arm_tau(self):
++        '''PATCH(arm-tau-getter): Return current estimated torque (tau_est) of the left and right arm motors.'''
++        return np.array([self.lowstate_buffer.GetData().motor_state[id].tau_est for id in G1_29_JointArmIndex])
++
+     def get_current_dual_arm_dq(self):
+-        '''Return current state dq of the left and right arm motors.'''
++        '''Return current state dq of the left and right arm motors.'''  # PATCH(arm-tau-getter): tau is added above
+         return np.array([self.lowstate_buffer.GetData().motor_state[id].dq for id in G1_29_JointArmIndex])
+     
+     def ctrl_dual_arm_go_home(self):
+@@ -244,8 +328,16 @@ class G1_29_ArmController:
+                         time.sleep(0.02)
+                 logger_mp.info("[G1_29_ArmController] both arms have reached the home position.")
+                 break
+-            current_attempts += 1
++            current_attempts += 1  # PATCH(go-home-release): a while-else is added below
+             time.sleep(0.05)
++        else:
++            # Did not get home in 5 s (upstream does nothing here, and the stock controller
++            # abruptly took the arms back the moment sending stopped). Hand control back over 2 s
++            logger_mp.warning("[G1_29_ArmController] Did not reach home in 5 s; handing control back to the stock controller over 2 s")
++            if self.motion_mode:
++                for weight in np.linspace(1, 0, num=101):
++                    self.msg.motor_cmd[G1_29_JointIndex.kNotUsedJoint0].q = weight
++                    time.sleep(0.02)
+ 
+     def set_arm_velocity_limit(self, velocity_limit = 30.0):
+         '''Set the arm joint velocity limit in radians per second.'''
+@@ -393,7 +485,10 @@ class G1_29_Arm_Internal_Dex1_Controller:
+         self.kd_wrist = 1.5
+ 
+         self.all_motor_q = None
+-        self.set_arm_velocity_limit()
++        # PATCH(safe-startup): speed limit for moving to the zero pose right after startup. Upstream default is 30.0.
++        # Restored to 30.0 in teleop_hand_and_arm.py when tracking starts (r)
++        # (speed-restore patch). Apply both together.
++        self.set_arm_velocity_limit(2.0)
+         self.control_dt = 1.0 / 250.0
+         self.running = True
+         self.ctrl_lock = threading.Lock()
+@@ -455,7 +550,16 @@ class G1_29_Arm_Internal_Dex1_Controller:
+ 
+             self._update_internal_dex1_motor_commands()
+ 
+-            self.msg.crc = self.crc.Crc(self.msg)
++            # PATCH(state-watchdog): no send while lowstate is stale.
++            # Continuing to send commands that cannot arrive makes the arms jump on reconnect,
++            # so cut off here and force-exit (fail-closed).
++            _wd_last = getattr(self, "lowstate_last_time", None)
++            if _wd_last is not None:
++                _wd_age = time.time() - _wd_last
++                if _wd_age > STATE_WATCHDOG_TIMEOUT_S:
++                    _state_watchdog_fail_closed(_wd_age)
++
++            self.msg.crc = self.crc.Crc(self.msg)  # PATCH(state-watchdog)
+             self.lowcmd_publisher.Write(self.msg)
+ 
+             sleep_time = max(0, self.control_dt - (time.time() - start_time))
+@@ -472,6 +576,8 @@ class G1_29_Arm_Internal_Dex1_Controller:
+                 self.lowstate_buffer.SetData(lowstate)
+                 self.mode_machine = msg.mode_machine
+                 self.lowstate_sub_ready = True
++                # PATCH(state-watchdog): receive time, used for the freshness check on the send side.
++                self.lowstate_last_time = time.time()
+             time.sleep(0.002)
+ 
+     def _configure_motor_commands(self):
+@@ -631,6 +737,12 @@ class G1_29_Arm_Internal_Dex1_Controller:
+                 break
+             current_attempts += 1
+             time.sleep(0.05)
++        else:
++            # PATCH(go-home-warn): upstream prints nothing when the arms do not get all the way home (looks the same as Issue #258).
++            # a wrapper script can watch for this line and report it
++            err = float(np.max(np.abs(self.get_current_dual_arm_q())))
++            logger_mp.warning(f"[G1_29_Arm_Internal_Dex1_Controller] [go-home-warn] arms did not get home in 5 s"
++                              f" (max deviation from 0: {err:.2f} rad)")
+ 
+     def set_arm_velocity_limit(self, velocity_limit = 30.0):
+         '''Set the arm joint velocity limit in radians per second.'''
+@@ -683,7 +795,10 @@ class G1_23_ArmController:
+         self.kd_wrist = 1.5
+ 
+         self.all_motor_q = None
+-        self.set_arm_velocity_limit()
++        # PATCH(safe-startup): speed limit for moving to the zero pose right after startup. Upstream default is 30.0.
++        # Restored to 30.0 in teleop_hand_and_arm.py when tracking starts (r)
++        # (speed-restore patch). Apply both together.
++        self.set_arm_velocity_limit(2.0)
+         self.control_dt = 1.0 / 250.0
+ 
+         
+@@ -755,6 +870,8 @@ class G1_23_ArmController:
+                 self.lowstate_buffer.SetData(lowstate)
+                 self.mode_machine = msg.mode_machine
+                 self.lowstate_sub_ready = True
++                # PATCH(state-watchdog): receive time, used for the freshness check on the send side.
++                self.lowstate_last_time = time.time()
+             time.sleep(0.002)
+ 
+     def clip_arm_q_target(self, target_q, velocity_limit):
+@@ -785,7 +902,16 @@ class G1_23_ArmController:
+                 self.msg.motor_cmd[id].dq = 0
+                 self.msg.motor_cmd[id].tau = arm_tauff_target[idx]      
+ 
+-            self.msg.crc = self.crc.Crc(self.msg)
++            # PATCH(state-watchdog): no send while lowstate is stale.
++            # Continuing to send commands that cannot arrive makes the arms jump on reconnect,
++            # so cut off here and force-exit (fail-closed).
++            _wd_last = getattr(self, "lowstate_last_time", None)
++            if _wd_last is not None:
++                _wd_age = time.time() - _wd_last
++                if _wd_age > STATE_WATCHDOG_TIMEOUT_S:
++                    _state_watchdog_fail_closed(_wd_age)
++
++            self.msg.crc = self.crc.Crc(self.msg)  # PATCH(state-watchdog)
+             self.lowcmd_publisher.Write(self.msg)
+ 
+             current_time = time.time()
+diff --git a/teleop/teleop_hand_and_arm.py b/teleop/teleop_hand_and_arm.py
+index b33ac81..36fd62c 100644
+--- a/teleop/teleop_hand_and_arm.py
++++ b/teleop/teleop_hand_and_arm.py
+@@ -6,8 +6,12 @@ import logging_mp
+ logging_mp.basicConfig(level=logging_mp.INFO)
+ logger_mp = logging_mp.getLogger(__name__)
+ 
+-import os 
++import os
+ import sys
++# PATCH(log-level): TELEOP_LOG_LEVEL=DEBUG sets DEBUG only for this program's logger (shows IK time ik: and the cycle slack
++# main process sleep:). Setting basicConfig to DEBUG would make root DEBUG too, and Vuer's child-process websockets
++# would log every frame and distort measurements, so the global level stays INFO
++logger_mp.setLevel(getattr(logging_mp, os.environ.get("TELEOP_LOG_LEVEL", "INFO").upper(), logging_mp.INFO))
+ current_dir = os.path.dirname(os.path.abspath(__file__))
+ parent_dir = os.path.dirname(current_dir)
+ sys.path.append(parent_dir)
+@@ -83,6 +87,16 @@ if __name__ == '__main__':
+     parser.add_argument('--network-interface', type=str, default=None, help='Network interface for dds communication, e.g., eth0, wlan0. If None, use default interface.')
+     # mode flags
+     parser.add_argument('--motion', action = 'store_true', help = 'Enable motion control mode')
++    # PATCH(loco-fwd-max): forward (door-pushing direction) walking limit [m/s]. Default is 0.3, same as upstream (backward, sideways and turning stay at 0.3).
++    # Upstream's comment about issue #135 is a question about the stick sign and does not say why 0.3 was chosen.
++    def _loco_fwd_max(value):
++        v = float(value)
++        if not 0.0 < v <= 1.0:
++            raise argparse.ArgumentTypeError(f"--loco-fwd-max must be greater than 0 and at most 1.0 ({value})")
++        return v
++    parser.add_argument('--loco-fwd-max', type = _loco_fwd_max, default = 0.3, help = 'max forward walking speed [m/s] of the left stick (backward, sideways and turning stay 0.3)')
++    # PATCH(no-loco): no legs. With --motion, never send a walking command (the stock controller keeps the robot standing; only the arms are teleoperated)
++    parser.add_argument('--no-loco', action = 'store_true', help = 'with --motion, never send walking commands (arms only; the robot keeps standing)')
+     parser.add_argument('--headless', action='store_true', help='Enable headless mode (no display)')
+     parser.add_argument('--sim', action = 'store_true', help = 'Enable isaac simulation mode')
+     parser.add_argument('--ipc', action = 'store_true', help = 'Enable IPC server to handle input; otherwise enable sshkeyboard')
+@@ -97,6 +111,9 @@ if __name__ == '__main__':
+     args = parser.parse_args()
+     logger_mp.debug(f"args: {args}")
+ 
++    # PATCH(no-loco): without --motion the robot enters debug state and stops the stock controller, so a no-legs mode would be meaningless
++    if args.no_loco and not args.motion:
++        parser.error("--no-loco must be used with --motion (without --motion the stock controller is stopped)")
+     if args.ee == "dex1_internal" and args.motion:
+         parser.error("--ee dex1_internal does not currently support --motion.")
+ 
+@@ -135,7 +152,9 @@ if __name__ == '__main__':
+                                      zmq=camera_config['head_camera']['enable_zmq'],
+                                      webrtc=camera_config['head_camera']['enable_webrtc'],
+                                      webrtc_url=f"https://{args.img_server_ip}:{camera_config['head_camera']['webrtc_port']}/offer",
+-                                     arm_reference_mode="head_yaw"
++                                     # PATCH(head-reference): originally "head_yaw". The arm's forward/back/left/right rotated with head orientation,
++                                     # so left/right drifted whenever the operator looked away; use a position reference instead.
++                                     arm_reference_mode="head_position"
+                                      )
+         
+         # motion mode (G1: Regular mode R1+X, not Running mode R2+A)
+@@ -278,12 +297,41 @@ if __name__ == '__main__':
+                     tv_wrapper.render_to_xr(head_img.bgr)
+ 
+         logger_mp.info("---------------------🚀start Tracking🚀-------------------------")
++        # PATCH(speed-restore): the limit tightened to 2.0 rad/s by safe-startup is
++        # restored here, where tracking starts, to the upstream default of 30.0 rad/s. Since
++        # speed_gradual_max() was removed upstream, without this teleop would also
++        # stay at 2.0 rad/s. Not restored if the user quits with q (START=False).
++        if START:
++            arm_ctrl.set_arm_velocity_limit(30.0)
++        else:
++            # PATCH(q-before-r-log): quit with q before tracking started (the Issue #258 operation). Kept to compare with the later go home result
++            logger_mp.warning("[q-before-r] q pressed before tracking started. Returning the arms to the initial pose and exiting")
+ 
+         head_img = None
+         left_wrist_img = None
+         right_wrist_img = None
+ 
+-        # main loop. robot start to follow VR user's motion
++        # PATCH(stick-pause): state for the pause toggled by holding both sticks (used in high level control)
++        STICK_PAUSE_HOLD_S = 0.5        # toggle after holding this many seconds
++        STICK_RESUME_SLOW_S = 2.0       # seconds to limit arm speed right after resuming
++        stick_paused = False
++        stick_pause_since = None        # time both sticks started being pressed
++        stick_pause_armed = True        # no further toggle until released
++        stick_pause_q = None            # measured arm angles at the moment of pausing
++        stick_pause_tauff = None
++        stick_resume_slow_until = None
++        XR_STALE_S = 0.3                # PATCH(xr-stale-stop): pause if no Quest data arrives for this long
++        xr_prev_seen = 0.0              # PATCH(xr-stale-log): "data arrival time" seen in the previous cycle
++        # PATCH(loop-csv): if TELEOP_METRICS_CSV is set, write one CSV row per cycle (scripts/teleop/pc2_metrics.py aggregates it).
++        # Line-buffered, so rows already written survive a crash
++        METRICS_COLS = "t_unix,frame,ik_ms,loop_ms,sleep_ms,xr_age_ms,xr_ready,stick_paused"
++        metrics_path = os.environ.get("TELEOP_METRICS_CSV")
++        metrics_f = open(metrics_path, "w", buffering=1) if metrics_path else None
++        if metrics_f:
++            metrics_f.write(METRICS_COLS + "\n")
++            logger_mp.info(f"[loop-csv] writing per-cycle measurements to {metrics_path}")
++        metrics_frame = 0
++        # main loop. robot start to follow VR user's motion (stick-pause state is prepared just above)
+         while not STOP:
+             start_time = time.time()
+             # get image
+@@ -350,13 +398,65 @@ if __name__ == '__main__':
+                 if tele_data.right_ctrl_aButton:
+                     START = False
+                     STOP = True
+-                # command robot to enter damping mode. soft emergency stop function
+-                if tele_data.left_ctrl_thumbstick and tele_data.right_ctrl_thumbstick:
+-                    loco_wrapper.Damp()
++                # PATCH(stick-pause): originally pressing both sticks called loco_wrapper.Damp(),
++                # but LocoClientWrapper has no Damp (only Enter_Damp_Mode),
++                # so an AttributeError took teleop down and cleanup lowered the arms on its own.
++                # Since going limp is not wanted either, this is replaced by a pause: holding for 0.5 s sets walking to 0
++                # and holds the arms at the current measured angles. Holding another 0.5 s resumes.
++                stick_now = time.time()
++                # PATCH(xr-stale-stop): upstream motion_data_ready never goes back to false, so when the Quest wireless
++                # dropped the robot kept walking on the last stick value. If data stops for
++                # XR_STALE_S after the first data arrived, pause. It does not resume automatically when data returns;
++                # release the sticks once, then hold both sticks to resume (values during the dropout are stale and unused).
++                xr_age = time.monotonic() - tv_wrapper.tvuer.last_motion_time
++                # PATCH(xr-stale-log): if the gap between data arrivals exceeds 0.1 s, record its length
++                xr_seen = tv_wrapper.tvuer.last_motion_time
++                if xr_seen != xr_prev_seen:
++                    if xr_prev_seen > 0 and xr_seen - xr_prev_seen > 0.1:
++                        logger_mp.info(f"[xr-gap] Quest data gap of {xr_seen - xr_prev_seen:.2f} s")
++                    xr_prev_seen = xr_seen
++                if tele_data.motion_data_ready and xr_age > XR_STALE_S:
++                    if not stick_paused:
++                        stick_paused = True
++                        stick_pause_q = arm_ctrl.get_current_dual_arm_q().copy()
++                        stick_pause_tauff = None
++                        logger_mp.warning(f"⏸  Paused: no Quest data for {xr_age:.1f} s (once data returns, release the sticks and hold both for 0.5 s to resume)")
++                    stick_pause_since = None
++                    stick_pause_armed = False
++                elif not (tele_data.left_ctrl_thumbstick and tele_data.right_ctrl_thumbstick):
++                    stick_pause_since = None
++                    stick_pause_armed = True
++                elif stick_pause_since is None:
++                    stick_pause_since = stick_now
++                elif stick_pause_armed and stick_now - stick_pause_since >= STICK_PAUSE_HOLD_S:
++                    stick_pause_armed = False
++                    stick_paused = not stick_paused
++                    if stick_paused:
++                        stick_pause_q = arm_ctrl.get_current_dual_arm_q().copy()
++                        stick_pause_tauff = None
++                        logger_mp.warning("⏸  Paused: walking stopped, arms held at the current angles (hold both sticks for 0.5 s to resume)")
++                    else:
++                        # Limit speed for a while so the arms do not jump if the operator's hands have moved from the paused position
++                        arm_ctrl.set_arm_velocity_limit(2.0)
++                        stick_resume_slow_until = stick_now + STICK_RESUME_SLOW_S
++                        logger_mp.warning("▶  Resumed: tracking with the arms limited to 2 rad/s for 2 s")
++                if stick_resume_slow_until is not None and stick_now >= stick_resume_slow_until:
++                    arm_ctrl.set_arm_velocity_limit(30.0)
++                    stick_resume_slow_until = None
+                 # https://github.com/unitreerobotics/xr_teleoperate/issues/135, control, limit velocity to within 0.3
+-                loco_wrapper.Move(-tele_data.left_ctrl_thumbstickValue[1] * 0.3,
+-                                  -tele_data.left_ctrl_thumbstickValue[0] * 0.3,
+-                                  -tele_data.right_ctrl_thumbstickValue[0]* 0.3)
++                # PATCH(record-loco-cmd): keep the command to be sent in a variable and use the same value for the recording.
++                # PATCH(loco-fwd-max): only when pushing forward, the limit is --loco-fwd-max (backward stays at 0.3)
++                loco_vx = -tele_data.left_ctrl_thumbstickValue[1]
++                loco_cmd_sent = [loco_vx * (args.loco_fwd_max if loco_vx > 0 else 0.3),
++                                 -tele_data.left_ctrl_thumbstickValue[0] * 0.3,
++                                 -tele_data.right_ctrl_thumbstickValue[0]* 0.3]
++                if stick_paused:
++                    loco_cmd_sent = [0.0, 0.0, 0.0]  # PATCH(stick-pause): do not walk while paused
++                # PATCH(no-loco): with no legs, never send a walking command. The recorded walking is also 0
++                if args.no_loco:
++                    loco_cmd_sent = [0.0, 0.0, 0.0]
++                else:
++                    loco_wrapper.Move(*loco_cmd_sent)
+ 
+             # get current robot state data.
+             current_lr_arm_q  = arm_ctrl.get_current_dual_arm_q()
+@@ -367,6 +467,12 @@ if __name__ == '__main__':
+             sol_q, sol_tauff  = arm_ik.solve_ik(tele_data.left_wrist_pose, tele_data.right_wrist_pose, current_lr_arm_q, current_lr_arm_dq)
+             time_ik_end = time.time()
+             logger_mp.debug(f"ik:\t{round(time_ik_end - time_ik_start, 6)}")
++            # PATCH(stick-pause): while paused, keep sending the measured angles from the moment of pausing. Gravity
++            # compensation reuses the value from the cycle when paused. The recorded action (sol_q) is this value too.
++            if stick_paused:
++                if stick_pause_tauff is None:
++                    stick_pause_tauff = sol_tauff
++                sol_q, sol_tauff = stick_pause_q, stick_pause_tauff
+             arm_ctrl.ctrl_dual_arm(sol_q, sol_tauff)
+ 
+             # record data
+@@ -422,57 +528,72 @@ if __name__ == '__main__':
+                     right_ee_state = []
+                     left_hand_action = []
+                     right_hand_action = []
+-                    current_body_state = []
+-                    current_body_action = []
++                    # PATCH(record-loco-cmd): even without hands, with --motion controller input,
++                    # record the walking command (forward/back, sideways, turn) actually sent to the robot. Upstream
++                    # only has this in the dex1 / brainco controller versions, so it was empty without hands.
++                    if args.input_mode == "controller" and args.motion:
++                        current_body_state = arm_ctrl.get_current_motor_q().tolist()
++                        current_body_action = list(loco_cmd_sent)
++                    else:
++                        current_body_state = []
++                        current_body_action = []
+ 
+                 # arm state and action (split into left/right halves by the arm's own DOF, so it works for any variant: H1/G1_23/R1_A5 = 4/5 per arm, G1_29/R1_A7 = 7)
+                 half = len(current_lr_arm_q) // 2
+                 left_arm_state,  right_arm_state  = current_lr_arm_q[:half], current_lr_arm_q[half:]
+                 left_arm_action, right_arm_action = sol_q[:half], sol_q[half:]
++                # PATCH(record-arm-effort): also record arm speed and estimated torque (tau_est) (upstream leaves them empty).
++                # Used to compare left and right and as a gauge of pushing force. Speed is the value read at the start of the same cycle as the angles
++                left_arm_dq, right_arm_dq = current_lr_arm_dq[:half], current_lr_arm_dq[half:]
++                if hasattr(arm_ctrl, "get_current_dual_arm_tau"):
++                    _arm_tau = arm_ctrl.get_current_dual_arm_tau()
++                    left_arm_tau, right_arm_tau = _arm_tau[:half].tolist(), _arm_tau[half:].tolist()
++                else:
++                    left_arm_tau, right_arm_tau = [], []
+                 if RECORD_RUNNING:
+                     colors = {}
+                     depths = {}
+                     if camera_config['head_camera']['binocular']:
+-                        if head_img is not None:
++                        if head_img is not None and head_img.bgr is not None:
+                             colors[f"color_{0}"] = head_img.bgr[:, :camera_config['head_camera']['image_shape'][1]//2]
+                             colors[f"color_{1}"] = head_img.bgr[:, camera_config['head_camera']['image_shape'][1]//2:]
+                         else:
+                             logger_mp.warning("Head image is None!")
+                         if camera_config['left_wrist_camera']['enable_zmq']:
+-                            if left_wrist_img is not None:
++                            if left_wrist_img is not None and left_wrist_img.bgr is not None:
+                                 colors[f"color_{2}"] = left_wrist_img.bgr
+                             else:
+                                 logger_mp.warning("Left wrist image is None!")
+                         if camera_config['right_wrist_camera']['enable_zmq']:
+-                            if right_wrist_img is not None:
++                            if right_wrist_img is not None and right_wrist_img.bgr is not None:
+                                 colors[f"color_{3}"] = right_wrist_img.bgr
+                             else:
+                                 logger_mp.warning("Right wrist image is None!")
+                     else:
+-                        if head_img is not None:
++                        if head_img is not None and head_img.bgr is not None:
+                             colors[f"color_{0}"] = head_img.bgr
+                         else:
+                             logger_mp.warning("Head image is None!")
+                         if camera_config['left_wrist_camera']['enable_zmq']:
+-                            if left_wrist_img is not None:
++                            if left_wrist_img is not None and left_wrist_img.bgr is not None:
+                                 colors[f"color_{1}"] = left_wrist_img.bgr
+                             else:
+                                 logger_mp.warning("Left wrist image is None!")
+                         if camera_config['right_wrist_camera']['enable_zmq']:
+-                            if right_wrist_img is not None:
++                            if right_wrist_img is not None and right_wrist_img.bgr is not None:
+                                 colors[f"color_{2}"] = right_wrist_img.bgr
+                             else:
+                                 logger_mp.warning("Right wrist image is None!")
+                     states = {
+                         "left_arm": {                                                                    
+                             "qpos":   left_arm_state.tolist(),    # numpy.array -> list
+-                            "qvel":   [],                          
+-                            "torque": [],                        
++                            "qvel":   left_arm_dq.tolist(),   # PATCH(record-arm-effort)
++                            "torque": left_arm_tau,
+                         }, 
+                         "right_arm": {                                                                    
+                             "qpos":   right_arm_state.tolist(),       
+-                            "qvel":   [],                          
+-                            "torque": [],                         
++                            "qvel":   right_arm_dq.tolist(),  # PATCH(record-arm-effort)
++                            "torque": right_arm_tau,
+                         },                        
+                         "left_ee": {                                                                    
+                             "qpos":   left_ee_state,           
+@@ -524,6 +645,13 @@ if __name__ == '__main__':
+             sleep_time = max(0, (1 / args.frequency) - time_elapsed)
+             time.sleep(sleep_time)
+             logger_mp.debug(f"main process sleep: {sleep_time}")
++            if metrics_f:  # PATCH(loop-csv)
++                xr_last = getattr(tv_wrapper.tvuer, "last_motion_time", 0.0)
++                xr_age_ms = (time.monotonic() - xr_last) * 1000.0 if xr_last else float("nan")
++                metrics_f.write(f"{start_time:.3f},{metrics_frame},{(time_ik_end - time_ik_start) * 1000.0:.2f},"
++                                f"{time_elapsed * 1000.0:.2f},{sleep_time * 1000.0:.2f},{xr_age_ms:.1f},"
++                                f"{int(bool(tele_data.motion_data_ready))},{int(stick_paused)}\n")
++                metrics_frame += 1
+ 
+     except KeyboardInterrupt:
+         logger_mp.info("⛔ KeyboardInterrupt, exiting program...")
+@@ -532,6 +660,12 @@ if __name__ == '__main__':
+         logger_mp.error(traceback.format_exc())
+     finally:
+         try:
++            metrics_f.close()  # PATCH(loop-csv)
++        except Exception:
++            pass
++        try:
++            # PATCH(safe-exit): after tracking starts the limit stays at 30 rad/s, so tighten to the same 2 rad/s as at startup before going home
++            arm_ctrl.set_arm_velocity_limit(2.0)
+             arm_ctrl.ctrl_dual_arm_go_home()
+         except Exception as e:
+             logger_mp.error(f"Failed to ctrl_dual_arm_go_home: {e}")
+diff --git a/teleop/utils/episode_writer.py b/teleop/utils/episode_writer.py
+index 2ca4dd1..afe2809 100644
+--- a/teleop/utils/episode_writer.py
++++ b/teleop/utils/episode_writer.py
+@@ -132,6 +132,8 @@ class EpisodeWriter():
+         # Create the item data dictionary
+         item_data = {
+             'idx': self.item_id,
++            # PATCH(record-timestamp): timestamp to match against lidar / odometry (PC2 time.time_ns())
++            'time_ns': time.time_ns(),
+             'colors': colors,
+             'depths': depths,
+             'states': states,
+diff --git a/teleop/utils/motion_switcher.py b/teleop/utils/motion_switcher.py
+index 48ad835..bb2d4b3 100644
+--- a/teleop/utils/motion_switcher.py
++++ b/teleop/utils/motion_switcher.py
+@@ -9,16 +9,43 @@ import time
+ class MotionSwitcher:
+     def __init__(self):
+         self.msc = MotionSwitcherClient()
+-        self.msc.SetTimeout(1.0)
++        # PATCH(motion-switcher-retry): originally 1.0. The CheckMode RPC fails
++        # sporadically, so allow some margin.
++        self.msc.SetTimeout(5.0)
+         self.msc.Init()
+ 
++    def _check_mode_retry(self, attempts=6):
++        # PATCH(motion-switcher-retry): CheckMode fails sporadically with "send request error".
++        # Do not give up after one try; retry a few times. If it cannot be determined, (None, None).
++        last = (None, None)
++        for _ in range(attempts):
++            try:
++                status, result = self.msc.CheckMode()
++                if status == 0 and result is not None:
++                    return status, result
++                last = (status, result)
++            except Exception:
++                pass
++            time.sleep(0.6)
++        return last
++
+     def Enter_Debug_Mode(self):
++        # PATCH(motion-switcher-retry): originally CheckMode was called bare and any exception
++        # returned (None, None). The caller shows status != 0 as "Failed", so
++        # it looked like a failure even when the state could be released. Add retries and a deadline.
+         try:
+-            status, result = self.msc.CheckMode()
+-            while result['name']:
++            status, result = self._check_mode_retry()
++            if result is None:
++                return None, None
++            deadline = time.time() + 20.0
++            while result.get('name'):
+                 self.msc.ReleaseMode()
+-                status, result = self.msc.CheckMode()
+                 time.sleep(1)
++                status, result = self._check_mode_retry()
++                if result is None:
++                    return None, None
++                if time.time() > deadline:
++                    break
+             return status, result
+         except Exception as e:
+             return None, None
