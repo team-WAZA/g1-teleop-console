@@ -15,6 +15,9 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 - **Safety.** The arms move as soon as teleop starts (they go slowly to the zero pose). Hang the G1, clear the arm range,
   and have a person next to the remote who can cut power. Standing only; this is not a walking-safety package
   (`--walk` exists but needs `--motion` and has had the least testing).
+- **No authentication.** The reception page (8013) and teleop page (8012) listen on all interfaces and anyone who can reach
+  them can start/stop teleop, put the robot into damping, release ai, and move the arms. Use a private network only
+  (never a shared or public Wi-Fi), and do not port-forward.
 - Provided as is, without warranty (Apache-2.0).
 
 ## Docs
@@ -40,31 +43,23 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 
 ## Setup
 
-1. Check out the pinned upstreams (other commits may not match the patches):
+The full, ordered procedure is in **[docs/setup.md](docs/setup.md)**; follow that, not a short list. In outline:
+
+1. Clone this repository and the pinned upstreams (xr_teleoperate `845b25a` with its submodules, televuer `766de45`;
+   other commits may not match the patches), and install the Python environment (Python 3.10, Ubuntu 20.04/22.04 as upstream).
+2. Create the HTTPS certificate (`cert.pem` / `key.pem`) for the Quest.
+3. Apply the patches (**required**: without them there is no stale-data stop, no state watchdog, and no `--no-loco`,
+   which the launcher passes). They add a `rt/lowstate` watchdog, pause on stick input loss, a stop on stale Quest data,
+   a safe start (slow move to zero pose), safe exit, MotionSwitcher retries, `--no-loco`, and extra recording fields.
+4. Pre-build the IK cache, build the hand server, create the USB port names `/dev/rcom_ch1` / `/dev/rcom_ch2`
+   (not provided; see setup.md section 5).
+5. Start the reception page and open `https://<PC IP>:8013` in the Quest browser:
    ```bash
-   git clone https://github.com/unitreerobotics/xr_teleoperate ~/g1-teleop-console/xr_teleoperate
-   git -C ~/g1-teleop-console/xr_teleoperate checkout 845b25a
-   # televuer: use the copy that xr_teleoperate pulls in (teleop/televuer), at 766de45
-   git -C ~/g1-teleop-console/xr_teleoperate/teleop/televuer checkout 766de45
-   ```
-2. Apply the patches (**required**: without them there is no stale-data stop, no state watchdog, and no `--no-loco`,
-   which the launcher passes):
-   ```bash
-   git -C ~/g1-teleop-console/xr_teleoperate apply --check <this-repo>/scripts/teleop/patches/xr_teleoperate-845b25a-g1tc.patch
-   git -C ~/g1-teleop-console/xr_teleoperate apply         <this-repo>/scripts/teleop/patches/xr_teleoperate-845b25a-g1tc.patch
-   git -C ~/g1-teleop-console/xr_teleoperate/teleop/televuer apply <this-repo>/scripts/teleop/patches/televuer-766de45-g1tc.patch
-   ```
-   The patches add safety and operations changes: a `rt/lowstate` watchdog (stops sending commands and exits when the
-   state stops arriving), pause on stick input loss, a stop on stale Quest data, a safe start (slow move to zero pose),
-   safe exit, speed restore, MotionSwitcher retries, `--no-loco`, and extra recording fields. Each changed site has a `PATCH` tag.
-3. Install Python dependencies (xr_teleoperate's, plus `aiohttp`, `pyzmq`, `unitree_sdk2py`) in one environment and point
-   `G1TC_PY` at its interpreter.
-4. Build the hand server: `bash scripts/teleop/dex1_server/setup_pc.sh` (needs the C++ toolchain and `unitree_sdk2`).
-   The speed limit defaults to the official 2.0 rad/s; see `scripts/teleop/dex1_server/README.md` to raise it.
-5. Start the reception page and open `https://<PC IP>:8013` in the Quest browser (accept the certificate warning once):
-   ```bash
+   export G1TC_PY=<python of the environment>
    $G1TC_PY scripts/teleop/quest_launcher.py --iface <wired iface to the G1>
    ```
+   `--iface` defaults to `eth0` and is not auto-detected.
+Then read [docs/operation.md](docs/operation.md).
 
 ## Environment variables
 

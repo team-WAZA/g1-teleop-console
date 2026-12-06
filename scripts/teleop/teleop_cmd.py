@@ -101,7 +101,7 @@ def guard_start(args: argparse.Namespace, hb: dict[str, Any]) -> bool:
     if not ok:
         print("[cmd] Damping has dropped. Not sending. Run stop, then start again from damping")
         return False
-    print("[cmd] Enter \"Virtual Reality\" on the Quest and align the controllers with the G1 arms' current position and orientation.")
+    print("[cmd] Press \"Pass-through\" on the Quest and align the controllers with the G1 arms' current position and orientation.")
     print(f"[cmd] When aligned, type {CONFIRM_WORD} (anything else aborts): ", end="", flush=True)
     if sys.stdin.readline().strip() != CONFIRM_WORD:
         print("[cmd] Aborted")

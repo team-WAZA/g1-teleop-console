@@ -19,7 +19,7 @@ Controls:
   Arm tracking  : The arm tracks only while its middle finger is squeezed (left = left arm, right = right arm). On release it
                 stops in place while teleop keeps running. On re-squeeze, only the hand motion since that moment is added
                 (clutch, so the arm does not jump). Quest data stale for 0.3 s is treated like a release.
-  Stop arms     : Hold left Y for 1 s in pass-through, the "Stop arms" panel button, or teleop_cmd.py stop on the PC
+  End teleop    : Hold left Y for 1 s in pass-through, the "End teleop" panel button, or teleop_cmd.py stop on the PC
                 (all return to the initial pose, then stop).
   Gripper       : Quest A toggles SAFE / ARMED. Follows the trigger only while ARMED. The page button does the same.
   Hand selection: "Both / Right / Left / Stop server" on the page. Starts or swaps the hand server (-n equals --network-interface).

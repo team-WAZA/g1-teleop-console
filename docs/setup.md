@@ -20,15 +20,23 @@ Read the [README](../README.md) first (status and safety). This page gets a fres
 Network layout. Upstream's examples use: PC2 (the robot's development computer) = `192.168.123.164`, and a host PC
 = `192.168.123.2` on the robot's wired network [upstream]. Your own addresses may differ; the only value the scripts need is
 the **name of the wired interface** (e.g. `eth0`, `enp3s0`): find it with `ip -br addr`. Whether your G1 firmware uses
-the same subnet is **[unverified]**.
+the same subnet is **[unverified]**. The address the **Quest** uses (`<PC IP>` in the URLs below) is the PC's address on the
+network the Quest is on (e.g. Wi-Fi); it is not necessarily on `192.168.123.x`. The Quest and the PC must reach each other.
 
 ## 1. Python environment and upstream code
+
+Clone this repository first (all later paths assume it is at `~/g1-teleop-console/repo`):
+
+```bash
+mkdir -p ~/g1-teleop-console
+git clone https://github.com/team-WAZA/g1-teleop-console ~/g1-teleop-console/repo
+```
 
 ```bash
 # [upstream] README section 1.1 (pinned: xr_teleoperate 845b25a)
 conda create -n tv python=3.10 pinocchio=3.1.0 numpy=1.26.4 -c conda-forge
 conda activate tv
-mkdir -p ~/g1-teleop-console && cd ~/g1-teleop-console
+cd ~/g1-teleop-console
 git clone https://github.com/unitreerobotics/xr_teleoperate.git
 cd xr_teleoperate
 git checkout 845b25a
@@ -47,7 +55,8 @@ git clone https://github.com/unitreerobotics/unitree_sdk2_python.git
 cd unitree_sdk2_python && pip install -e .
 ```
 
-Upstream notes the SDK commit must be new enough for your xr_teleoperate version (see its README, Note 1).
+Upstream notes the SDK commit must be new enough for your xr_teleoperate version (see its README, Note 1, and follow the
+commit it names). `unitree_sdk2` (C++, used by the hand server, section 5) is built for x86_64 or aarch64 with cmake [upstream].
 
 This project's launcher also needs `aiohttp` and `pyzmq`: `pip install aiohttp pyzmq` [code]. Use **one** environment for
 everything and point `G1TC_PY` at its interpreter:
@@ -55,6 +64,8 @@ everything and point `G1TC_PY` at its interpreter:
 ```bash
 export G1TC_PY=$(conda run -n tv which python)
 ```
+
+`export` is per shell: set `G1TC_PY` again in every new terminal (or put it in your shell profile).
 
 ## 2. HTTPS certificate (needed for the Quest)
 
@@ -85,8 +96,6 @@ Check that the watchdog patch is in place (exit code 0 means applied) [code]:
 python3 ~/g1-teleop-console/repo/scripts/teleop/state_watchdog_patch.py --xr-dir ~/g1-teleop-console/xr_teleoperate --check; echo $?
 ```
 
-(Clone this repository to `~/g1-teleop-console/repo` first, or adjust the paths.)
-
 ## 4. Pre-build the IK cache (required before the first launch)
 
 `launch_on_damping.py` refuses to start without it. Without the cache, the first start stalls the robot for about a minute [code].
@@ -101,6 +110,7 @@ No robot is needed. It writes `teleop/g1_29_model_cache.pkl`.
 
 ```bash
 # [upstream dex1_1_service README] system packages
+# (run these yourself; they need root)
 sudo apt update
 sudo apt install libserialport-dev libspdlog-dev libboost-all-dev libyaml-cpp-dev libfmt-dev
 # [code] clones the official repos and builds the modified server (cmake and a C++ toolchain are needed)
@@ -117,7 +127,11 @@ The code expects fixed device names: **right hand = `/dev/rcom_ch1`, left hand =
 created by this repository. The original setup used a udev rules file for the control box plus the `ch343` driver; that
 rules file is **not included** here because it depends on the box's USB topology.
 You need to create the names yourself, for example with a udev rule that matches your box's two USB serial ports and
-adds `SYMLINK+="rcom_ch1"` / `SYMLINK+="rcom_ch2"`. Which physical channel (CH1/CH2) is which hand must be checked on your
+adds `SYMLINK+="rcom_ch1"` / `SYMLINK+="rcom_ch2"`. The USB vendor/product IDs and the driver (`ch343` or the box's
+own) are specific to your box and are **not** given here; read them with `udevadm info -a -n /dev/ttyCH343USB0` (or the
+port your box shows up as) and do not guess them. To tell which port is which hand without moving anything, run
+`DEX1_DETECT_ONLY=1` (dex1_server/README.md) or `gripper_check.py inspect`, and compare the reported hand with the one you
+touched (the hand's q changes when you move it by hand). Which physical channel (CH1/CH2) is which hand must be checked on your
 hardware: **[unverified]**. Note upstream detects the side by motor ID, while this modified server decides by port.
 
 Check that the hand server sees the hands (no motion) [code]:
@@ -126,7 +140,7 @@ Check that the hand server sees the hands (no motion) [code]:
 $G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/gripper_check.py inspect --side both --iface <wired-iface>
 ```
 
-The last line starts with `OK:` or `NG:`. On `NG`, check 24 V, the USB cables and the port names above.
+The last line starts with `OK:` or `NG:`. On `NG`, check 24 V, the USB cables and the port names above. For MError 0x8, unplug and replug the box's AC adapter (power-cycle 24 V).
 
 **Calibration** writes the zero point to the motor and needs a person to close each hand firmly by hand first.
 After calibrating, run `inspect` and check that the angle is near 0 with the hand closed (see the `gripper_check.py` docstring).

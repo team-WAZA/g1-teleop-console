@@ -4,6 +4,8 @@
 order of steps is the order the code enforces. Do the first runs with the G1 **hanging from a rig**, with a **safety
 person holding the remote** who can put the robot into damping or cut power at any moment.
 Prerequisite: [setup.md](setup.md) is done and `quest_launcher.py` is running.
+**Security:** the pages have no authentication; anyone on the network can start/stop teleop, damp the robot or release ai.
+Use a private network only.
 
 ## Words you will see
 
@@ -32,7 +34,8 @@ The arms only move if the **command path matches the state** and the **arm motor
 
 This is the only start offered on the reception page.
 
-1. Hang the G1 for the first test and put it in **Regular mode** with the remote (ready state, then R1+X).
+1. **Hang the G1 for the first runs** (do not skip this until you have seen the whole sequence work) and put it in
+   **Regular mode** with the remote: L2+B (damping), L2+UP (ready state), R1+X (Regular mode).
    The page checks that ai is running and refuses otherwise.
 2. Open `https://<PC IP>:8013` on the Quest. The header shows posture, FSM, ai, motors, teleop and gripper results.
 3. **Gripper check (optional but recommended)** in section 2 of the page: *Inspect* first (no motion). Move on only
@@ -44,16 +47,19 @@ This is the only start offered on the reception page.
    the robot standing. Any failure is shown as `Not started: <reason>`; fix it, do not work around it.
 5. **Right after startup both arms move slowly to the zero pose** (upstream safe-startup, 2 rad/s). Keep the arms' reach clear.
 6. Open the link the page shows (`https://<PC IP>:8012/?ws=wss://<PC IP>:8012`) in the Quest browser. Use
-   `?ws=` exactly as shown; without it nothing arrives. Press **Virtual Reality** to enter pass-through.
+   `?ws=` exactly as shown; without it nothing arrives. Press the **Pass-through** button at the bottom of the screen (not "Virtual Reality", which is opaque).
+   Before putting the headset on, open `https://<PC IP>:8012` once in the Quest browser and accept the certificate.
 7. **Arm tracking:** press *Reserve start* in the panel (it checks teleop is waiting and the arm motors are powered; the
    reservation expires after 60 s). In pass-through, align the controllers with the arms, then squeeze the middle
    finger (grip) button; the check is repeated and tracking starts. The terminal alternative is `teleop_cmd.py start --iface <iface>`.
 8. **While tracking:** left grip = left arm, right grip = right arm; release to stop where it is. Re-squeezing adds only
    the motion since the squeeze (the arm does not jump). If Quest data stops for 0.3 s it is treated as released.
-9. **Gripper:** press **A** on the right controller (X for left-only) to toggle SAFE and ARMED; only while ARMED does
+9. **Gripper:** press **A** on the right controller to toggle SAFE and ARMED; only while ARMED does
    the trigger move the gripper. The page has the same buttons. The hand speed is capped (default 2.0 rad/s; see
    `scripts/teleop/dex1_server/README.md`).
-10. **Stop:** hold **left Y for 1 s** in pass-through, or press *End teleop* in the Quest panel, or `teleop_cmd.py stop`.
+   Other buttons in pass-through: **right A** also toggles the right-arm joint lock, **left X** (short press) toggles the
+   left-arm lock, and **left X held 1 s returns the arms to the initial pose (the arms move)**.
+10. **Stop:** hold **left Y for 1 s** in pass-through, or press *End teleop* in the Quest panel, or *Stop (return arms, then exit)* on the reception page, or `teleop_cmd.py stop`.
     The arms return to the initial pose first (about 5 s), then the process exits. Do not cut the link meanwhile.
     If it does not exit within 30 s the safety person stops it with the remote or cuts power.
 
@@ -66,6 +72,8 @@ This is the only start offered on the reception page.
 ## B. Hanging start (ai released; arms on `rt/lowcmd`)
 
 Not offered on the page; use a terminal. **Releasing ai makes the whole body go limp**: the robot must hang in the rig.
+Of `mode_check.py`'s flags only the report and `--print` / `--print-motors` are harmless; `--release` and `--restore`
+change the body's state, so the robot must be hanging.
 
 ```bash
 # 1. release ai (retries internally; whole body goes limp)
@@ -75,8 +83,10 @@ $G1TC_PY scripts/teleop/launch_on_damping.py --iface <iface> --arm G1_29 --xr-di
 ```
 
 It launches once the arm motors are enabled (damping from the remote) or once the zero-torque debug state has lasted 2 s.
-Then continue from step 5 of section A. When done, stop teleop first, then restore ai with
-`mode_check.py --iface <iface> --restore` (only with teleop stopped; whether the restore behaves correctly is **unverified**).
+**The launcher starts immediately and the arms move to the zero pose** (`--allow-zero-torque` is always on in this launcher), so
+clear the arms' reach first. Then continue from step 5 of section A. When done, stop teleop first, then restore ai with
+`mode_check.py --iface <iface> --restore` (only with teleop stopped; whether the restore behaves correctly is **unverified**). If you are unsure of the robot's
+state after a hanging run, leave ai released and power-cycle the robot instead of running `--restore`.
 
 ## C. Walking (`--walk`)
 

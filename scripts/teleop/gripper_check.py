@@ -11,7 +11,7 @@
 Every mode starts the modified hand server (dex1_port_mapped) itself and stops it when done (the hand server is restarted).
 Only one process can open the serial port, so this refuses to run while the standalone gripper tool, teleop or another hand server is running.
 
-- inspect: for each detected hand, watch q, temperature and MError for 2 s (the server puts MError in reserve[0]; non-zero is abnormal; 0x8 cleared after power-cycling 24 V).
+- inspect: for each detected hand, watch q, temperature and MError for 2 s (the server puts MError in reserve[0]; non-zero is abnormal; 0x8 cleared after unplugging and replugging the box AC adapter).
 - test: current angle -> fully closed (0.05 rad) -> fully open (5.2 rad) -> fully closed. Ends closed. The command is decoupled from the measured
   angle and advanced toward the target at 1.8 rad/s (hard requirement: one round trip takes about 5 s or more; the server also limits to 2 rad/s).
   A command only +0.04 rad ahead of the measured angle gave a weak pull at kp 5 and only about 0.5 rad/s.
