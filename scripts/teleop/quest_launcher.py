@@ -15,12 +15,12 @@ Once started, a link to the main page https://<IP>:8012/?ws=wss://<IP>:8012 appe
 - The main process output goes to ~/g1-teleop-console/logs/quest_gripper_<time>.out; the page shows the last few lines.
 - The certificate is the same one televuer uses (~/g1-teleop-console/xr_teleoperate/teleop/televuer/{cert,key}.pem). Accept the warning once on the Quest.
 - To keep it running, make it a systemd user service (README.md). Do not use sudo.
-- Arm + gripper: after the confirmation page (three checks: suspended, arm range, safety person), launch_on_damping.py is started.
+- Arm + gripper: after the confirmation page, launch_on_damping.py is started.
   When damping (the safety person's remote operation) is detected, teleop starts and both arms move slowly to the zero pose. Arm tracking
   is started from the main page (arm the start, then left X for 1 s in pass-through view). Stop uses the teleop IPC (CMD_STOP; arms return to the initial pose, then exit).
   See README.md for the procedure.
 - Release / restore of ai (G1's stock whole-body controller): calls mode_check.py --release / --restore in the same directory. Releasing
-  makes the whole body limp, so the confirmation page (support, arm range, safety person) is required. Release may get no reply, so it is tried up to 2 times.
+  makes the whole body limp, so a confirmation page comes first. Release may get no reply, so it is tried up to 2 times.
   The state is checked with --print (controller name / debug). The arm + gripper launcher refuses while ai is running, so release it first.
   Restore only while arm + gripper is stopped (whether restore works correctly is unverified).
 """
@@ -72,19 +72,12 @@ FSM_BUTTONS = [(1, "Damping mode", "Relaxes slowly and goes limp (emergency use;
 GRIP_OPS = {"inspect": "Inspect (detect and read state; no motion)", "test": "Open/close test (close -> open -> close; ends closed)",
             "grasp": "Grasp test (grip an object, hold, then open)", "calibrate": "Calibrate (write zero point)"}
 GRIP_SIDES = {"both": "Both hands", "right": "Right (CH1)", "left": "Left (CH2)"}
+# Premises shown on each confirmation page (display only; nothing is ticked or checked by the server)
 GRIP_TEST_CHECKS = {"clear": "No hands, objects, or cables between or around the gripper fingers",
                     "hold": "G1's arms are not moving (teleop is stopped). Only the gripper opens and closes"}
 GRIP_GRASP_CHECKS = {"object": "An object to grip is ready (the gripper opens fully at start; put it between the fingers and support it during the 3 s wait)",
                      "hands": "Keep your own fingers out from between the fingers and their range of motion (hold the object by its edge)",
                      "hold": "G1's arms are not moving (teleop is stopped)"}
-# Strength (gripper_check.py --strength; same as teleop "grip force"): push-in amount after contact, and approximate grip torque
-GRIP_STRENGTH = {"weak": ("Weak", "0.1 rad, about 0.5 Nm"), "mid": ("Medium", "0.5 rad, about 2.5 Nm"), "strong": ("Strong", "1.0 rad, about 5 Nm")}
-# Speed (gripper_check.py --speed; same as teleop "speed"). Actual speed is min(level, hand server limit kMaxDq). The default limit is 2.0 rad/s (dex1_server/README.md). The round-trip times below assume a build with the limit raised to 5.5
-GRIP_SPEED = {"weak": ("Weak", "1.8 rad/s, about 5.7 s per round trip"), "mid": ("Medium", "3.6 rad/s (2.0 on a limit-2.0 build), about 2.9 s per round trip (5.2 s)"),
-              "strong": ("Strong", "5.0 rad/s (2.0 on a limit-2.0 build), about 2.1 s per round trip (5.2 s)")}
-GRIP_CAL_CHECKS = {"closed": "Hold the gripper fully closed by hand and keep pressing (if not fully closed, the zero point and the open/close range will be off)",
-                   "one": "Both hands are held fully closed (written one after the other; two people holding is safest)",
-                   "after": "When done, let go and check the range with the open/close test"}
 AI_CHECKS = {"support": "G1 is supported by a harness or stand (it will not fall when limp; with a harness, the straps are taut and bear its weight)",
              "clear": "No people or objects within reach of the arms and legs",
              "safety": "A safety person holds the remote and is in a position to cut power immediately"}
@@ -97,6 +90,14 @@ WALK_CHECKS = {"stand": "G1 is standing under the stock motion controller (Regul
 ARM_CHECKS = {"hang": "G1 is hanging from a harness (feet off the floor, or fixed in a seated posture)",
               "clear": "No people or objects within reach of the arms",
               "safety": "A safety person holds the remote and is in a position to cut power immediately"}
+GRIP_CAL_CHECKS = {"closed": "Hold the gripper fully closed by hand and keep pressing (if not fully closed, the zero point and the open/close range will be off)",
+                   "one": "Both hands are held fully closed (written one after the other; two people holding is safest)",
+                   "after": "When done, let go and check the range with the open/close test"}
+# Strength (gripper_check.py --strength; same as teleop "grip force"): push-in amount after contact, and approximate grip torque
+GRIP_STRENGTH = {"weak": ("Weak", "0.1 rad, about 0.5 Nm"), "mid": ("Medium", "0.5 rad, about 2.5 Nm"), "strong": ("Strong", "1.0 rad, about 5 Nm")}
+# Speed (gripper_check.py --speed; same as teleop "speed"). Actual speed is min(level, hand server limit kMaxDq). The default limit is 2.0 rad/s (dex1_server/README.md). The round-trip times below assume a build with the limit raised to 5.5
+GRIP_SPEED = {"weak": ("Weak", "1.8 rad/s, about 5.7 s per round trip"), "mid": ("Medium", "3.6 rad/s (2.0 on a limit-2.0 build), about 2.9 s per round trip (5.2 s)"),
+              "strong": ("Strong", "5.0 rad/s (2.0 on a limit-2.0 build), about 2.1 s per round trip (5.2 s)")}
 TELEOP_KIND = {"motion": "Arm + gripper", "walk": "Arm + gripper + walking", "hang": "Arm + gripper (hanging)"}
 MODES = {"dry": ["--dry-run"], "live": [], "fake": ["--fake-hand"]}
 MODE_LABEL = {"dry": "dry-run (nothing sent to the hand)", "live": "live (the hand moves)", "fake": "fake hand"}
@@ -135,14 +136,11 @@ def monitor_snapshot() -> dict:
 REGULAR = -501          # The page's "To regular mode" (g1_mode.py --regular). A value that does not collide with FSM numbers
 
 
-def set_mode(fsm: int, checks, need_checks=True) -> str:
+def set_mode(fsm: int) -> str:
     """Switch the G1 mode. Refused while teleop (arm + gripper) is running (damping is the exception)."""
     if fsm == REGULAR:
         if arm_running() or arm_launching():
             return "Teleop is running. Stop it in (3) first"
-        missing = [v for k, v in AI_CHECKS.items() if k not in checks]
-        if missing:
-            return "Checks are missing, not switching: " + " / ".join(missing)
         try:
             r = subprocess.run([PY, G1_MODE, "--iface", state["iface"], "--regular"], capture_output=True, text=True, timeout=40)
             line = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith(("OK", "NG"))]
@@ -154,10 +152,6 @@ def set_mode(fsm: int, checks, need_checks=True) -> str:
         return f"Number {fsm} cannot be used for switching"
     if fsm != 1 and (arm_running() or arm_launching()):
         return "Teleop is running. Stop it in (3) before switching (only damping can be pressed now)"
-    if need_checks:
-        missing = [v for k, v in AI_CHECKS.items() if k not in checks]
-        if missing:
-            return "Checks are missing, not switching: " + " / ".join(missing)
     try:
         r = subprocess.run([PY, G1_MODE, "--iface", state["iface"], "--fsm", str(fsm)], capture_output=True, text=True, timeout=20)
         line = [l for l in (r.stdout + r.stderr).splitlines() if l.startswith(("OK", "NG"))]
@@ -170,14 +164,10 @@ def grip_running() -> bool:
     return state["gc_proc"] is not None and state["gc_proc"].poll() is None
 
 
-def grip_check(op: str, side: str, checks) -> str:
+def grip_check(op: str, side: str) -> str:
     """Run gripper_check.py in the background. It uses the serial port, so refuse while teleop or the standalone gripper is running."""
     if op not in GRIP_OPS or side not in GRIP_SIDES:
         return "That combination cannot be used"
-    need = {"calibrate": GRIP_CAL_CHECKS, "test": GRIP_TEST_CHECKS, "grasp": GRIP_GRASP_CHECKS}.get(op, {})
-    missing = [v for k, v in need.items() if k not in checks]
-    if missing:
-        return "Checks are missing, not starting: " + " / ".join(missing)
     if grip_running():
         return "A gripper inspection/test is running. Wait until it finishes"
     if running() or arm_running() or arm_launching():
@@ -213,10 +203,7 @@ def ai_refresh() -> str:
     return state["ai"]
 
 
-def ai_release(checks) -> str:
-    missing = [v for k, v in AI_CHECKS.items() if k not in checks]
-    if missing:
-        return "Checks are missing, not releasing: " + " / ".join(missing)
+def ai_release() -> str:
     log = []
     ok = False
     for attempt in (1, 2):                      # There may be no reply (status=3104); try up to 2 times as in the procedure
@@ -230,10 +217,7 @@ def ai_release(checks) -> str:
     return ("Stopped the stock motion controller (debug mode; the whole body is limp)." if ok else "Could not stop it (try L2+R2 on the remote).") + f" Now: {now}"
 
 
-def ai_restore(checks) -> str:
-    missing = [v for k, v in AI_CHECKS.items() if k not in checks]
-    if missing:
-        return "Checks are missing, not restoring: " + " / ".join(missing)
+def ai_restore() -> str:
     if arm_launching() or arm_running():
         return "Arm + gripper is running. Stop arm + gripper first, then restore"
     code, lines = mode_check("--restore")
@@ -289,11 +273,8 @@ def teleop_ipc(cmd: str, timeout_s=3.0):
         req.close()
 
 
-def arm_start(checks, motion=False, walk=False) -> str:
+def arm_start(motion=False, walk=False) -> str:
     """Start arm + gripper. motion=False is hanging (debug mode, rt/lowcmd); True is standing (on top of the stock controller, rt/arm_sdk)."""
-    missing = [v for k, v in (WALK_CHECKS if walk else (MOTION_CHECKS if motion else ARM_CHECKS)).items() if k not in checks]
-    if missing:
-        return "Checks are missing, not starting: " + " / ".join(missing)
     if running():
         return "The standalone gripper main process is running. Stop it first (frees port 8012)"
     if grip_running():
@@ -516,9 +497,7 @@ pre{margin:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:1
 .confirm{max-width:760px;margin:0 auto;padding:24px 18px 40px}
 .confirm h1{font-size:22px;margin:0 0 12px;color:#fde68a}
 .confirm .warnbox{background:var(--warn-soft);border:1px solid #6a4b12;border-radius:var(--radius);padding:14px 16px;font-size:17px;margin-bottom:18px}
-.check{display:flex;gap:14px;align-items:flex-start;background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-s);
-  padding:14px 16px;margin:10px 0;font-size:18px;cursor:pointer}
-.check input{width:28px;height:28px;flex:none;margin-top:2px;accent-color:var(--accent)}
+.premise{margin:14px 0;padding:0 0 0 22px;color:var(--muted,inherit)}.premise li{margin:6px 0}
 .confirm .actions{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}
 """
 
@@ -707,7 +686,7 @@ async def h_stop(request):
 
 
 async def h_arm(request):
-    """Confirmation page before start. Will not start unless all 3 items are checked. ?mode=motion for standing."""
+    """Confirmation page before start. ?mode=motion for standing."""
     walk = request.query.get("mode") == "walk"
     motion = request.query.get("mode") == "motion" or walk
     if walk:
@@ -730,7 +709,7 @@ async def h_arm(request):
 
 
 async def h_ai(request):
-    """Confirmation page for releasing / restoring ai. Will not run unless all 3 items are checked."""
+    """Confirmation page for releasing / restoring ai."""
     op = request.query.get("op", "release")
     if op == "restore":
         title, warn, action, label = ("Confirm before restoring the stock motion controller",
@@ -765,8 +744,8 @@ async def h_mode(request):
 
 
 def confirm_page(title, warn, action, hidden: dict, checks: dict, label, extra="", danger=False) -> web.Response:
-    """Confirmation page (will not run unless all items are checked). warn is inserted as raw HTML."""
-    items = "".join(f'<label class="check"><input type="checkbox" name="{k}"><span>{html.escape(v)}</span></label>' for k, v in checks.items())
+    """Confirmation page. warn is inserted as raw HTML."""
+    items = "<ul class=\'premise\'>" + "".join(f"<li>{html.escape(v)}</li>" for v in checks.values()) + "</ul>"
     hid = "".join(f'<input type="hidden" name="{k}" value="{html.escape(str(v))}">' for k, v in hidden.items())
     body = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>G1TC {html.escape(title)}</title><style>{CSS}</style></head><body>
@@ -861,7 +840,7 @@ async def h_grip_speed(request):
 
 async def h_grip_run(request):
     data = await request.post()
-    state["msg"] = grip_check(data.get("op", ""), data.get("side", ""), set(k for k in data.keys() if k not in ("op", "side")))
+    state["msg"] = grip_check(data.get("op", ""), data.get("side", ""))
     raise web.HTTPFound("/")
 
 
@@ -871,19 +850,19 @@ async def h_mode_set(request):
         fsm = int(data.get("fsm", "-1"))
     except ValueError:
         fsm = -1
-    state["msg"] = await _in_thread(set_mode, fsm, set(k for k in data.keys() if k != "fsm"), fsm != 1)
+    state["msg"] = await _in_thread(set_mode, fsm)
     raise web.HTTPFound("/")
 
 
 async def h_ai_release(request):
     data = await request.post()
-    state["msg"] = await _in_thread(ai_release, set(data.keys()))
+    state["msg"] = await _in_thread(ai_release)
     raise web.HTTPFound("/")
 
 
 async def h_ai_restore(request):
     data = await request.post()
-    state["msg"] = await _in_thread(ai_restore, set(data.keys()))
+    state["msg"] = await _in_thread(ai_restore)
     raise web.HTTPFound("/")
 
 
@@ -896,7 +875,7 @@ async def h_arm_start(request):
     data = await request.post()
     walk = data.get("mode") == "walk"
     motion = data.get("mode") == "motion" or walk
-    state["msg"] = await _in_thread(arm_start, set(k for k in data.keys() if k != "mode"), motion, walk)
+    state["msg"] = await _in_thread(arm_start, motion, walk)
     raise web.HTTPFound("/")
 
 

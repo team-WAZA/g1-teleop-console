@@ -52,8 +52,8 @@ The page also has confirmation-guarded buttons for stopping ai (debug mode) and 
    The page's gripper start is **live only** (the hand moves). `--dry-run` (nothing sent to the hand) and `--fake-hand`
    (no hand server, no DDS) exist only in `quest_gripper.py` run from a terminal; they are for rehearsing the Quest page and
    IPC without any motion (see section E) and do not move the arms.
-4. In the teleop section choose **Arm + gripper** and tick the three confirmations (standing under ai, clear of the arms,
-   a safety person holds the remote). The page starts `launch_on_damping.py --motion`, which first checks:
+4. In the teleop section choose **Arm + gripper** and read the confirmation page (standing under ai, clear of the arms,
+   a safety person holds the remote). It lists these as text only: nothing is ticked and the server does not check them, so you must make sure of each. The page starts `launch_on_damping.py --motion`, which first checks:
    state watchdog patch applied, IK cache exists, teleop not already running, `rt/lowstate` arriving, ai running and
    the robot standing. Any failure is shown as `Not started: <reason>`; fix it, do not work around it.
 5. **Right after startup both arms move slowly to the zero pose** (upstream safe-startup, 2 rad/s). Keep the arms' reach clear.
