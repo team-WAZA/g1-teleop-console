@@ -153,7 +153,10 @@ bash ~/g1-teleop-console/repo/scripts/teleop/dex1_server/setup_pc.sh
 
 Output: `~/g1-teleop-console/dex1/dex1_port_mapped/bin/dex1_1_gripper_server` (where the launcher looks).
 The speed limit is 2.0 rad/s unless you rebuild with `G1TC_DEX1_MAX_DQ` (see `scripts/teleop/dex1_server/README.md`).
-`setup_pc.sh` was only run on one PC with `dex1_1_service` `ced3216` [code comment]; the build of the committed `main.cpp` is **[unverified]**.
+On 2026-12-07 `setup_pc.sh` built the server on Ubuntu 24.04 (the apt packages above, `dex1_1_service` `ced3216`; `ldd` shows no missing library), and with
+`DEX1_DETECT_ONLY=1` and no box attached it started and reported the missing port. Running it against the real control box is **[unverified]**.
+If a port named in `DEX1_PORTS` does not exist, the server aborts with an `IOException` (core dump) instead of skipping it; use `-` to skip a side
+(`DEX1_PORTS=-,-` then reports `Motors not found`). It is a Linux-only build (serial ports, `/dev/rcom_*`); macOS was not tried.
 
 ### USB ports
 
@@ -199,8 +202,20 @@ $G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/arm_dds_check.py --iface lo --x
 It starts `mock_robot.py` (publishes `rt/lowstate`, listens to `rt/lowcmd`) and runs the patched `G1_29_ArmController` against it:
 the controller must send `rt/lowcmd` at about 250 Hz with a valid CRC and move the arm to a small target; when the fake `rt/lowstate`
 stops, the controller must exit with code 1 (state watchdog) and kill its child process. Expect `8/8 passed`.
-This ran on Ubuntu 24.04 and on macOS arm64 on 2026-12-07. The fake robot is not a model of the real one (no latency, noise or MotionSwitcher),
-so it shows the wiring and the stop logic, not behaviour on hardware. To rehearse the Quest page without any motion, see operation.md section E
+This ran on Ubuntu 24.04 and on macOS arm64 on 2026-12-07. The fake robot is not a model of the real one (no latency or noise; it answers the
+MotionSwitcher calls `CheckMode` / `SelectMode` / `ReleaseMode` with simple state), so it shows the wiring and the stop logic, not behaviour on hardware.
+
+Two more checks use the same fake robot (also `--iface lo` / `lo0`; each prints PASS/FAIL lines and ends with `N/N passed`):
+
+```bash
+# whole arm teleop: starts g1tc_teleop.py, waits for "Press [r] to start", drives it with teleop_cmd.py status / start / stop, expects exit 0 and 7/7
+$G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/teleop_flow_check.py --iface lo --xr-dir ~/g1-teleop-console/xr_teleoperate
+# reception page: starts quest_launcher.py on port 18013 and GETs its pages over HTTPS (read-only, presses no button), expects 7/7
+$G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/launcher_check.py --iface lo --xr-dir ~/g1-teleop-console/xr_teleoperate
+```
+
+`teleop_flow_check.py` has no Quest and no hand (`--hand none`): it does not exercise the Quest page, the camera or the grippers.
+All three checks passed on Ubuntu 24.04 and macOS arm64 on 2026-12-07 (the flow check three times in a row on each). To rehearse the Quest page without any motion, see operation.md section E
 (`quest_gripper.py --fake-hand`; it served HTTPS on 8012 and answered 200 there).
 
 ## 7. Start the reception page

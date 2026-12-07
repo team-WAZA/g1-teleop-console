@@ -29,6 +29,7 @@ import html
 import json
 import os
 import signal
+import socket
 import ssl
 import subprocess
 import sys
@@ -354,8 +355,10 @@ def running() -> bool:
 
 
 def port_busy(port: int) -> bool:
-    out = subprocess.run(["ss", "-ltn"], capture_output=True, text=True).stdout
-    return f":{port} " in out
+    """True if something accepts TCP connections on this port (the services bind 0.0.0.0). Works on Linux and macOS."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sk:
+        sk.settimeout(0.3)
+        return sk.connect_ex(("127.0.0.1", port)) == 0
 
 
 def tail(path, n=8):

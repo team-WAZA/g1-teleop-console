@@ -11,8 +11,9 @@ It is a modified copy of Unitree's [dex1_1_service](https://github.com/unitreero
 | `setup_pc.sh` | Clones the official `dex1_1_service` and `unitree_sdk2`, then runs `build.sh` (once per PC) |
 | `LICENSE` | Unitree's license (BSD-3-Clause) |
 
-**Not built or run in the environment where this repository was prepared.** The changes below were used on a real robot
-before publication, but this exact `main.cpp` (including the compile-time speed limit) has not been rebuilt since.
+**Build checked on 2026-12-07** (Ubuntu 24.04, `dex1_1_service` `ced3216`, `setup_pc.sh` end to end). It was not run against a real control box:
+the changes below were used on a real robot before publication, but this exact `main.cpp` (including the compile-time speed limit)
+has not driven a hand since. With a port missing it aborts with an `IOException`; pass `-` for a side you do not have (`DEX1_PORTS=-,-`).
 
 ## Changes from the official server
 

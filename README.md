@@ -13,8 +13,12 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
   MotionSwitcher. On 2026-12-07 the clone, submodule and patch steps of docs/setup.md were also run on macOS and on
   Ubuntu 24.04 (both patches apply cleanly to xr_teleoperate `845b25a` / televuer `766de45`, and
   `state_watchdog_patch.py --check` passes afterwards). The Python environment install (conda 3.10), IK cache,
-  `--check-only` and `quest_gripper.py --fake-hand` also ran on Ubuntu 24.04 and on macOS arm64 (see setup.md for the Mac steps). The patched arm-teleop IPC (`teleop/utils/ipc.py`) answered a real heartbeat and request/reply round trip on both OSes, and `arm_dds_check.py` ran the patched arm controller and its state watchdog against a fake robot (DDS on loopback) on both. **Not done:** C++ build of the
-  hand server, running the launcher or the arm teleop, anything on hardware.
+  `--check-only` and `quest_gripper.py --fake-hand` also ran on Ubuntu 24.04 and on macOS arm64 (see setup.md for the Mac steps).
+  Against a fake robot (`mock_robot.py`: `rt/lowstate`, `rt/lowcmd` and the MotionSwitcher RPC on the loopback; no real G1) both OSes passed
+  `arm_dds_check.py` (arm controller and state watchdog), `launcher_check.py` (reception page) and `teleop_flow_check.py` (the whole arm teleop,
+  started and stopped with `teleop_cmd.py`), and the patched IPC answered a real round trip. The hand server built on Ubuntu 24.04.
+  **Not done:** anything on hardware (a real G1, the Dex1 control box, the udev names), the Quest browser itself (page, certificate,
+  controller input), the hand server driving a hand, and the hand server on macOS.
 - **Safety.** The arms move as soon as teleop starts (they go slowly to the zero pose). Hang the G1, clear the arm range,
   and have a person next to the remote who can cut power. Standing only; this is not a walking-safety package
   (`--walk` exists but needs `--motion` and has had the least testing).
