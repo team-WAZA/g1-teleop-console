@@ -6,6 +6,9 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 > **日本語の要約:** Unitree G1 + Dex1-1 を Quest 3 で操作する xr_teleoperate の周辺ツール（受付ページ、安全パッチ、グリッパー点検、
 > 純正モード確認 `mode_check.py`）。**実機では未確認**（この公開版は実機なしの環境で整理しただけ）。立位・吊り下げ・安全係つきでのみ使うこと。
 
+> **Platform:** the arm teleop and the reception page run on Linux and macOS. The **hand server** (`scripts/teleop/dex1_server/`) is a **Linux-only program**:
+> it is built on the official Dex1-1 motor SDK, which Unitree ships as Linux binaries. To try the rest on a Mac without a hand, use `quest_gripper.py --fake-hand`.
+
 ## Status — read this first
 
 - **Not verified on a real robot in this form.** The code was extracted from an internal repository and de-branded.
@@ -18,7 +21,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
   `arm_dds_check.py` (arm controller and state watchdog), `launcher_check.py` (reception page) and `teleop_flow_check.py` (the whole arm teleop,
   started and stopped with `teleop_cmd.py`), and the patched IPC answered a real round trip. The hand server built on Ubuntu 24.04.
   **Not done:** anything on hardware (a real G1, the Dex1 control box, the udev names), the Quest browser itself (page, certificate,
-  controller input), the hand server driving a hand, and the hand server on macOS (it cannot be built there: the official motor SDK is Linux-only binaries).
+  controller input), the hand server driving a hand, and the hand server on macOS (Linux-only, see Platform above).
 - **Safety.** The arms move as soon as teleop starts (they go slowly to the zero pose). Hang the G1, clear the arm range,
   and have a person next to the remote who can cut power. Standing only; this is not a walking-safety package
   (`--walk` exists but needs `--motion` and has had the least testing).
