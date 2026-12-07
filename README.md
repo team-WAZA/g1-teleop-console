@@ -49,7 +49,7 @@ The full, ordered procedure is in **[docs/setup.md](docs/setup.md)**; follow tha
    other commits may not match the patches), and install the Python environment (Python 3.10, Ubuntu 20.04/22.04 as upstream).
 2. Create the HTTPS certificate (`cert.pem` / `key.pem`) for the Quest.
 3. Apply the patches (**required**: without them there is no stale-data stop, no state watchdog, and no `--no-loco`,
-   which the launcher passes). They add a `rt/lowstate` watchdog, pause on stick input loss, a stop on stale Quest data,
+   which the launcher passes for the standing start). They add a `rt/lowstate` watchdog, pause on stick input loss, a stop on stale Quest data,
    a safe start (slow move to zero pose), safe exit, MotionSwitcher retries, `--no-loco`, and extra recording fields.
 4. Pre-build the IK cache, build the hand server, create the USB port names `/dev/rcom_ch1` / `/dev/rcom_ch2`
    (not provided; see setup.md section 5).

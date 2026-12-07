@@ -3,6 +3,8 @@
 Messages below are the ones the code prints (English since v0.1). **Not verified on hardware**: causes are what the code
 checks, not field experience. When in doubt, stop, put the robot in damping with the remote, and read the log under `~/g1-teleop-console/logs/`.
 
+**Run every command on this page from the repository root:** `cd ~/g1-teleop-console/repo` (paths below are relative to it).
+
 First look at the command path and motor state (no motion):
 
 ```bash
@@ -28,7 +30,7 @@ $G1TC_PY scripts/teleop/mode_check.py --iface <iface>
 | Hand server fails to start: serial port busy | Only one process can open the port | Stop teleop, other hand servers, or a running gripper check |
 | MError non-zero in `inspect` | Motor fault reported by the hand | Power-cycle the 24 V supply of the box (the check's docstring says `0x8` clears that way) |
 | `Paused:` in the teleop log | Both sticks held, or Quest data stopped for 0.3 s | Release the sticks once, then hold both for 0.5 s to resume |
-| `Could not release` / MotionSwitcher errors | The RPC is flaky; the tool retries (6–8 times) | Run it again; confirm with `mode_check.py --print` (`debug` / `ai` / `unknown`) |
+| `Could not release` / MotionSwitcher errors | The RPC is flaky; the tool retries (6–8 times) | Run it again; confirm with `mode_check.py --print` (`debug` / `ai` / `unknown`). The launcher page also suggests trying L2+R2 on the remote |
 | Arms did not get all the way home after stop | Upstream prints nothing here; the patch adds a `[go-home-warn]` line | Read the log; the safety person decides about power |
 
 If something is not in this table, it is not known to this repository. Do not guess a fix for a robot that can move; ask Unitree's

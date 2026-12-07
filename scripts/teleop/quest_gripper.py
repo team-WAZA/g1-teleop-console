@@ -68,7 +68,7 @@ DEBOUNCE_S = 0.3
 PAGE_STATUS_LEN = 1024   # status line and selection JSON (a multibyte note can overflow a small buffer)
 
 SAFE, ARMED, STOP = "SAFE", "ARMED", "STOP"
-HAND_PORTS = {"right": "/dev/rcom_ch1", "left": "/dev/rcom_ch2"}       # fixed names from 99-rcom-box.rules (CH1 = right, CH2 = left)
+HAND_PORTS = {"right": "/dev/rcom_ch1", "left": "/dev/rcom_ch2"}       # fixed names created by a udev rule on the PC, not included here (CH1 = right, CH2 = left)
 HAND_CHOICES = ("none", "both", "right", "left")
 HAND_SIDES = {"none": [], "both": ["right", "left"], "right": ["right"], "left": ["left"]}
 HAND_LABEL = {"none": "None", "both": "Both", "right": "Right", "left": "Left"}

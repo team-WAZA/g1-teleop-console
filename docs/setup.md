@@ -42,11 +42,11 @@ cd xr_teleoperate
 git checkout 845b25a
 git submodule update --init --depth 1
 cd teleop/teleimager && pip install -e . --no-deps && cd ../..
-cd teleop/televuer && git checkout 766de45 && pip install -e . && cd ../..
+cd teleop/televuer && git rev-parse --short HEAD && pip install -e . && cd ../..
 ```
 
-`git checkout 766de45` inside `televuer` is not in upstream's README: we added it because our patch is made against that
-commit. If the submodule update already put you on a different commit, the patch may not apply (see section 3).
+`git rev-parse --short HEAD` inside `televuer` must print `766de45`: xr_teleoperate `845b25a` records that commit for the submodule, and our
+patch is made against it. Do not `git checkout` another commit (a `--depth 1` submodule may not contain it). If the hash differs, stop: the patch may not apply (see section 3).
 
 ```bash
 # [upstream] README section 1.2
@@ -142,7 +142,7 @@ $G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/gripper_check.py inspect --side
 
 The last line starts with `OK:` or `NG:`. On `NG`, check 24 V, the USB cables and the port names above. For MError 0x8, unplug and replug the box's AC adapter (power-cycle 24 V).
 
-**Calibration** writes the zero point to the motor and needs a person to close each hand firmly by hand first.
+**Calibration** (`gripper_check.py calibrate`; do not run it until `inspect` shows `OK`) writes the zero point to the motor. A person must close each hand firmly by hand first, and nothing may be between the fingers.
 After calibrating, run `inspect` and check that the angle is near 0 with the hand closed (see the `gripper_check.py` docstring).
 
 ## 6. Check the installation without a robot

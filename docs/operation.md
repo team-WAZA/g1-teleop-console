@@ -4,6 +4,8 @@
 order of steps is the order the code enforces. Do the first runs with the G1 **hanging from a rig**, with a **safety
 person holding the remote** who can put the robot into damping or cut power at any moment.
 Prerequisite: [setup.md](setup.md) is done and `quest_launcher.py` is running.
+**Run every command on this page from the repository root:** `cd ~/g1-teleop-console/repo` (paths below are relative to it).
+`G1TC_PY` must be exported in this shell (setup.md section 1).
 **Security:** the pages have no authentication; anyone on the network can start/stop teleop, damp the robot or release ai.
 Use a private network only.
 
@@ -32,7 +34,8 @@ The arms only move if the **command path matches the state** and the **arm motor
 
 ## A. Standing start (ai keeps the legs; arms only)
 
-This is the only start offered on the reception page.
+The reception page offers this start (and *Arm + gripper + walking*, section C). The hanging start (section B) is **terminal-only**: the page refuses it.
+The page also has confirmation-guarded buttons for stopping ai (debug mode) and restoring it; the same warnings as section B apply.
 
 1. **Hang the G1 for the first runs** (do not skip this until you have seen the whole sequence work) and put it in
    **Regular mode** with the remote: L2+B (damping), L2+UP (ready state), R1+X (Regular mode).
@@ -71,7 +74,8 @@ This is the only start offered on the reception page.
 
 ## B. Hanging start (ai released; arms on `rt/lowcmd`)
 
-Not offered on the page; use a terminal. **Releasing ai makes the whole body go limp**: the robot must hang in the rig.
+**STOP. Do not run the commands below unless the G1 is hanging in the rig with its feet off the floor, the arms' reach is clear, and a safety person holds the remote.**
+Not offered on the page (it refuses); use a terminal. **Releasing ai makes the whole body go limp**: the robot must hang in the rig.
 Of `mode_check.py`'s flags only the report and `--print` / `--print-motors` are harmless; `--release` and `--restore`
 change the body's state, so the robot must be hanging.
 
