@@ -175,19 +175,23 @@ def process(text: str, timeout_s: float, revert: bool) -> tuple[str, list[tuple[
 
 
 def is_applied(xr_dir: Path) -> bool:
-    """Whether the patch is applied everywhere (also used by launch_on_damping.py)."""
+    """Whether the state watchdog is in place in every target class (also used by launch_on_damping.py).
+
+    Judged by the pieces that matter, not by exact text: the patch in patches/ and this script's own edit
+    carry different module-level helper bodies, and either one must count as applied.
+    """
     path = xr_dir / TARGET_REL
     if not path.is_file():
         return False
     text = path.read_text(encoding="utf-8")
-    timeout_s = detect_timeout(text)
-    if timeout_s is None:
-        return False
-    try:
-        _, results = process(text, timeout_s, revert=False)
-    except ValueError:
-        return False
-    return all(status == "already" for _, status in results)
+    n = len(TARGET_CLASSES)
+    return (
+        MARKER in text
+        and detect_timeout(text) is not None
+        and text.count("def _state_watchdog_fail_closed(") == 1
+        and text.count("self.lowstate_last_time = time.time()") == n
+        and text.count("_state_watchdog_fail_closed(_wd_age)") == n
+    )
 
 
 def write_atomic(path: Path, text: str) -> None:
