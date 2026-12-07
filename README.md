@@ -101,7 +101,7 @@ reads (`--print`, `--print-motors`, `--release`, `--restore`). Releasing the con
 ## Checks you can run without a robot
 
 ```bash
-python3 -m py_compile scripts/teleop/*.py
+python3 -B -m py_compile scripts/teleop/*.py
 python3 -I scripts/teleop/mode_check_selftest.py     # expect 11/11 passed
 ```
 

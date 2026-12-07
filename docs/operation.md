@@ -39,11 +39,19 @@ The page also has confirmation-guarded buttons for stopping ai (debug mode) and 
 
 1. **Hang the G1 for the first runs** (do not skip this until you have seen the whole sequence work) and put it in
    **Regular mode** with the remote: L2+B (damping), L2+UP (ready state), R1+X (Regular mode).
+   How to get from power-on to damping is in Unitree's G1 manual, not here; do not guess the sequence.
+   Why both: the standing start needs ai running (arms are sent on `rt/arm_sdk`, which only works while standing), and the
+   code's "standing" check only looks at leg stiffness, so it **cannot tell hanging from standing**. With ai running in the
+   rig, ai is trying to balance with the feet off the floor; how it behaves there is **not verified here**. Keep the safety
+   person on the remote and put the robot into damping at the first strange leg motion.
    The page checks that ai is running and refuses otherwise.
 2. Open `https://<PC IP>:8013` on the Quest. The header shows posture, FSM, ai, motors, teleop and gripper results.
 3. **Gripper check (optional but recommended)** in section 2 of the page: *Inspect* first (no motion). Move on only
    if the last line is `OK`. Open/close test, grasp test and calibration are separate buttons and each has its own
    confirmation boxes. Details: `scripts/teleop/gripper_check.py` docstring.
+   The page's gripper start is **live only** (the hand moves). `--dry-run` (nothing sent to the hand) and `--fake-hand`
+   (no hand server, no DDS) exist only in `quest_gripper.py` run from a terminal; they are for rehearsing the Quest page and
+   IPC without any motion (see section E) and do not move the arms.
 4. In the teleop section choose **Arm + gripper** and tick the three confirmations (standing under ai, clear of the arms,
    a safety person holds the remote). The page starts `launch_on_damping.py --motion`, which first checks:
    state watchdog patch applied, IK cache exists, teleop not already running, `rt/lowstate` arriving, ai running and
@@ -51,7 +59,8 @@ The page also has confirmation-guarded buttons for stopping ai (debug mode) and 
 5. **Right after startup both arms move slowly to the zero pose** (upstream safe-startup, 2 rad/s). Keep the arms' reach clear.
 6. Open the link the page shows (`https://<PC IP>:8012/?ws=wss://<PC IP>:8012`) in the Quest browser. Use
    `?ws=` exactly as shown; without it nothing arrives. Press the **Pass-through** button at the bottom of the screen (not "Virtual Reality", which is opaque).
-   Before putting the headset on, open `https://<PC IP>:8012` once in the Quest browser and accept the certificate.
+   Port 8012 only answers after teleop has started (step 4), so before putting the headset on, open `https://<PC IP>:8012` once
+   in the Quest browser (not in the headset view) and accept the certificate; the page at 8013 needs the same once.
 7. **Arm tracking:** press *Reserve start* in the panel (it checks teleop is waiting and the arm motors are powered; the
    reservation expires after 60 s). In pass-through, align the controllers with the arms, then squeeze the middle
    finger (grip) button; the check is repeated and tracking starts. The terminal alternative is `teleop_cmd.py start --iface <iface>`.
@@ -104,7 +113,17 @@ person who can damp at once). This is the **least tested** path; do not use it b
 $G1TC_PY scripts/teleop/launch_on_damping.py --iface <iface> --arm G1_29 --xr-dir ~/g1-teleop-console/xr_teleoperate --motion --log ~/teleop.log
 ```
 
-## E. Where things are written
+## E. Rehearsal without moving anything (gripper tool only)
+
+```bash
+$G1TC_PY scripts/teleop/quest_gripper.py --hand both --network-interface lo --fake-hand
+```
+
+Runs the Quest page, HUD and IPC with a fake hand: no hand server, nothing is published to the robot, the arms are not involved.
+Use it to learn the buttons first. It is **not** the arm teleop; the button set differs slightly (see the script docstring).
+Not run in the environment where this repository was prepared.
+
+## F. Where things are written
 
 Logs and outputs go to `~/g1-teleop-console/logs/` (`G1TC_LOG_DIR`): `launch_<time>.out`, `quest_gripper_<time>.out`,
 `gripper_<test>_<side>_<time>.csv`. The state monitor writes `/tmp/g1tc_g1_state.json`.

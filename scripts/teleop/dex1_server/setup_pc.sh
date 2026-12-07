@@ -18,4 +18,4 @@ git -C dex1_1_service log --oneline -1
 git -C unitree_sdk2 log --oneline -1
 bash "$HERE/build.sh" "$W"
 ls -l "$W/dex1_port_mapped/bin/dex1_1_gripper_server"
-echo "Next: python3 scripts/teleop/gripper_check.py inspect --iface <iface>"
+echo "Next (from the repository root, with G1TC_PY exported): \$G1TC_PY scripts/teleop/gripper_check.py inspect --side both --iface <iface>"

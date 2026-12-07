@@ -75,6 +75,9 @@ cd ~/g1-teleop-console/xr_teleoperate/teleop/televuer
 openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout key.pem -out cert.pem
 ```
 
+`openssl` asks for country, organisation and so on. The answers are not checked for a self-signed test certificate; pressing
+Enter for each is fine. The certificate lasts 365 days; regenerate it when the Quest browser starts refusing it.
+
 `quest_launcher.py` reads `cert.pem` / `key.pem` from this directory by default (`G1TC_CERT_DIR` to change) [code].
 The first time, the Quest browser shows a certificate warning for each port you open (8012 and 8013); accept it.
 
@@ -148,7 +151,7 @@ After calibrating, run `inspect` and check that the angle is near 0 with the han
 ## 6. Check the installation without a robot
 
 ```bash
-python3 -m py_compile ~/g1-teleop-console/repo/scripts/teleop/*.py
+python3 -B -m py_compile ~/g1-teleop-console/repo/scripts/teleop/*.py
 python3 -I ~/g1-teleop-console/repo/scripts/teleop/mode_check_selftest.py        # expect 11/11 passed
 $G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/g1tc_teleop.py --network-interface lo --check-only
 ```
