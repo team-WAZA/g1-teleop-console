@@ -57,6 +57,27 @@ def check_language(check):
     check(status in (302, 303) and "g1tc_lang=ja" in h.get("Set-Cookie", "") and h.get("Location") == "/", "language: /lang?l=ja sets the cookie and redirects")
 
 
+def check_parts(check):
+    """The teleop parts (arm / gripper / walking): the combinations, the arguments, and the confirmation pages."""
+    sys.path.insert(0, HERE)
+    import quest_launcher as ql
+    combos = {(1, 1, 0): "motion", (1, 1, 1): "walk", (1, 0, 0): "arm", (1, 0, 1): "armwalk", (0, 1, 0): "grip"}
+    ok = all(ql.kind_of(*map(bool, c)) == k for c, k in combos.items())
+    ok = ok and all(ql.kind_of(*map(bool, c)) is None for c in [(0, 0, 0), (0, 0, 1), (0, 1, 1)])
+    check(ok, "parts: 5 combinations are valid; walking without the arm, and nothing chosen, are not")
+    check(ql.teleop_extra_args(True, True, False) == [] and ql.teleop_extra_args(True, False, False) == ["--hand", "none"]
+          and ql.teleop_extra_args(True, False, True) == ["--walk", "--hand", "none"] and ql.teleop_extra_args(True, True, True) == ["--walk"],
+          "parts: arguments passed to g1tc_teleop.py (--hand none without the gripper, --walk)")
+    for c, k in combos.items():
+        q = "&".join(n for n, v in zip(("arm=1", "grip=1", "walk=1"), c) if v)
+        status, text = get("/arm?" + q)
+        check(status == 200 and ql.TELEOP_KIND[k] in text and 'type="checkbox"' not in text, f"parts: confirmation page for ?{q} ({ql.TELEOP_KIND[k]})")
+    status, _, h = get("/arm?walk=1", follow=False)
+    check(status in (302, 303) and h.get("Location") == "/", "parts: walking without the arm goes back to the main page")
+    top = get("/")[1]
+    check(top.count('type="checkbox"') == 3 and 'name="arm"' in top and 'name="walk"' in top, "parts: the main page has 3 checkboxes (arm, gripper, walking)")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--iface", required=True)
@@ -92,6 +113,7 @@ def main():
                 except Exception as e:  # noqa: BLE001
                     check(False, f"GET {path}: {e}")
             check_language(check)
+            check_parts(check)
     finally:
         try:
             os.killpg(launcher.pid, signal.SIGTERM)

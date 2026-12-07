@@ -98,12 +98,28 @@ GRIP_STRENGTH = {"weak": ("Weak", "0.1 rad, about 0.5 Nm"), "mid": ("Medium", "0
 # Speed (gripper_check.py --speed; same as teleop "speed"). Actual speed is min(level, hand server limit kMaxDq). The default limit is 2.0 rad/s (dex1_server/README.md). The round-trip times below assume a build with the limit raised to 5.5
 GRIP_SPEED = {"weak": ("Weak", "1.8 rad/s, about 5.7 s per round trip"), "mid": ("Medium", "3.6 rad/s (2.0 on a limit-2.0 build), about 2.9 s per round trip (5.2 s)"),
               "strong": ("Strong", "5.0 rad/s (2.0 on a limit-2.0 build), about 2.1 s per round trip (5.2 s)")}
-TELEOP_KIND = {"motion": "Arm + gripper", "walk": "Arm + gripper + walking", "hang": "Arm + gripper (hanging)"}
+TELEOP_KIND = {"motion": "Arm + gripper", "walk": "Arm + gripper + walking", "hang": "Arm + gripper (hanging)",
+               "arm": "Arm only", "armwalk": "Arm + walking", "grip": "Gripper only"}
+GRIP_ONLY_CHECKS = {"clear": "No hands, objects, or cables between or around the gripper fingers"}
+
+
+def kind_of(arm: bool, grip: bool, walk: bool):
+    """Key of TELEOP_KIND for the parts chosen on the page, or None if that combination does not exist.
+    Walking runs on top of the arm teleop (--motion), so it needs the arms."""
+    if walk and not arm:
+        return None
+    return {(True, True, False): "motion", (True, True, True): "walk", (True, False, False): "arm",
+            (True, False, True): "armwalk", (False, True, False): "grip"}.get((arm, grip, walk))
+
+
+def teleop_extra_args(arm: bool, grip: bool, walk: bool) -> list:
+    """Arguments after -- for g1tc_teleop.py (through launch_on_damping.py)."""
+    return (["--walk"] if walk else []) + ([] if grip else ["--hand", "none"])
 MODES = {"dry": ["--dry-run"], "live": [], "fake": ["--fake-hand"]}
 MODE_LABEL = {"dry": "dry-run (nothing sent to the hand)", "live": "live (the hand moves)", "fake": "fake hand"}
 
 state = {"proc": None, "mode": None, "out": None, "started": None, "msg": "", "arm_proc": None, "arm_out": None, "iface": "eth0",
-         "arm_motion": False,
+         "arm_motion": False, "arm_kind": None,
          "ai": "Not checked", "ai_time": None, "ai_log": [],
          "gc_proc": None, "gc_out": None, "gc_label": "", "gc_strength": "mid", "gc_speed": "weak"}
 
@@ -273,7 +289,7 @@ def teleop_ipc(cmd: str, timeout_s=3.0):
         req.close()
 
 
-def arm_start(motion=False, walk=False) -> str:
+def arm_start(motion=False, walk=False, grip=True) -> str:
     """Start arm + gripper. motion=False is hanging (debug mode, rt/lowcmd); True is standing (on top of the stock controller, rt/arm_sdk)."""
     if running():
         return "The standalone gripper main process is running. Stop it first (frees port 8012)"
@@ -292,9 +308,10 @@ def arm_start(motion=False, walk=False) -> str:
     out = os.path.join(LOG_DIR, f"launch_{time.strftime('%Y%m%d_%H%M%S')}.out")
     f = open(out, "wb")
     env = dict(os.environ, PYTHONUNBUFFERED="1")
+    extra = teleop_extra_args(True, grip, walk)
     cmd = [PY, LAUNCH, "--iface", state["iface"], "--arm", "G1_29", "--xr-dir", XR_DIR, *(["--motion"] if motion else []),
-           "--log", TELEOP_LOG, *(["--", "--walk"] if walk else [])]
-    state["arm_motion"], state["arm_walk"] = motion, walk
+           "--log", TELEOP_LOG, *(["--", *extra] if extra else [])]
+    state["arm_motion"], state["arm_walk"], state["arm_kind"] = motion, walk, kind_of(True, grip, walk)
     state["arm_proc"] = subprocess.Popen(cmd, cwd=os.path.dirname(LAUNCH), stdin=subprocess.DEVNULL, stdout=f,
                                          stderr=subprocess.STDOUT, env=env, start_new_session=True)
     state["arm_out"] = out
@@ -309,9 +326,9 @@ def arm_start(motion=False, walk=False) -> str:
         why = [l for l in tail(out, 6) if "❌" in l]
         return "Not started: " + (why[-1].replace("[launch] ❌", "").strip() if why else f"launcher exited (code {state['arm_proc'].returncode})")
     if walk:
-        return f"{TELEOP_KIND['walk']}: started. Left stick moves forward/back/sideways, right stick turns"
+        return f"{TELEOP_KIND['walk' if grip else 'armwalk']}: started. Left stick moves forward/back/sideways, right stick turns"
     if motion:
-        return f"{TELEOP_KIND['motion']}: started. The stock motion controller keeps it standing; only the arms are taken over"
+        return f"{TELEOP_KIND['motion' if grip else 'arm']}: started. The stock motion controller keeps it standing; only the arms are taken over"
     return "Arm + gripper (hanging): launcher started. In debug mode teleop starts within seconds and both arms move slowly to the zero pose"
 
 
@@ -331,7 +348,9 @@ def arm_stop() -> str:
         except subprocess.TimeoutExpired:
             state["arm_proc"].kill()
         msgs.append("Stopped the launcher waiting for damping")
-    return " / ".join(msgs) or "Arm + gripper is not running"
+    if running():
+        msgs.append(stop())
+    return " / ".join(msgs) or "Teleop is not running"
 
 
 def running() -> bool:
@@ -470,6 +489,8 @@ button.caution{background:var(--warn);border-color:var(--warn);color:#2b1a00}
 button.danger{background:var(--danger);border-color:var(--danger);color:#fff}
 button.ghost{background:transparent}
 .stack-btns{display:flex;flex-direction:column;gap:10px}
+.parts{display:flex;flex-direction:column;gap:8px}.part{display:flex;gap:12px;align-items:center;font-size:18px;padding:6px 2px}
+.part input{width:26px;height:26px;accent-color:var(--accent)}.part input:disabled+span{opacity:.4}
 .card form,.card a{display:block;margin:0}
 .open{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:10px 18px;border-radius:var(--radius-s);font-weight:700;font-size:16px}
 .open.on{background:var(--accent);color:#fff}.open.disabled{background:var(--surface2);color:var(--faint);border:1px solid var(--border);pointer-events:none}
@@ -521,13 +542,13 @@ def page(request: web.Request) -> web.Response:
     # --- State
     ai = str(state["ai"])
     ai_cls = "warn" if "Running" in ai else ("ok" if "Stopped" in ai else "off")
-    kind = TELEOP_KIND["walk" if state.get("arm_walk") else ("motion" if state["arm_motion"] else "hang")]
+    kind = TELEOP_KIND[state["arm_kind"] or ("walk" if state.get("arm_walk") else ("motion" if state["arm_motion"] else "hang"))]
     if arm_run:
         now_txt, now_cls = f"Teleop running: {kind}", "hot"
     elif arm_wait:
         now_txt, now_cls = f"Teleop waiting to start: {kind}", "warn"
     elif run:
-        now_txt, now_cls = "Standalone gripper running (started from a terminal)", "hot"
+        now_txt, now_cls = "Gripper only running", "hot"
     else:
         now_txt, now_cls = "Teleop stopped", "off"
     open_btn = (f'<a class="open on" href="{main_url}">Open control page (8012) -&gt;</a>' if serving
@@ -536,12 +557,16 @@ def page(request: web.Request) -> web.Response:
 
     # --- (3) Teleop
     arm_log = "\n".join(E(l) for l in (tail(state["arm_out"], 5) if state["arm_out"] else []) + tail(TELEOP_LOG, 5))
-    arm_state_txt = f"Running ({kind})" if arm_run else (f"Waiting to start ({kind})" if arm_wait else "Stopped")
+    arm_state_txt = f"Running ({TELEOP_KIND['grip']})" if run and not arm_run else f"Running ({kind})" if arm_run else (f"Waiting to start ({kind})" if arm_wait else "Stopped")
     ai_on = "Running" in ai
     no_start = run or arm_run or arm_wait or grip_running()
     arm_body = f"""<div class="stack-btns">
-<a href="/arm?mode=walk"><button class="go" {'disabled' if (no_start or not ai_on) else ''}><span class="stack">Start: {TELEOP_KIND["walk"]}<small>To confirmation page</small></span></button></a>
-<form method="post" action="/arm/stop"><button class="danger" {'' if (arm_run or arm_wait) else 'disabled'}>Stop (return arms, then exit)</button></form></div>
+<form class="parts" method="get" action="/arm"><span class="label">Parts to start</span>
+<label class="part"><input type="checkbox" name="arm" value="1" checked><span>Arm</span></label>
+<label class="part"><input type="checkbox" name="grip" value="1" checked><span>Gripper</span></label>
+<label class="part"><input type="checkbox" name="walk" value="1"><span>Walking (needs the arm)</span></label>
+<button class="go" {'disabled' if no_start else ''}><span class="stack">Start<small>To confirmation page</small></span></button></form>
+<form method="post" action="/arm/stop"><button class="danger" {'' if (arm_run or arm_wait or run) else 'disabled'}>Stop (return arms, then exit)</button></form></div>
 <p class="hint">In pass-through, the arms follow only while the middle finger is gripped, and the trigger opens/closes the gripper. Left stick moves forward/back/sideways, right stick turns (it does not walk unless a stick is touched). Can only be started while G1 is standing under the stock motion controller{'.' if ai_on else ' (the stock controller is not running now; stand it up with the remote).'}</p>
 <span class="label">Log</span><pre>{arm_log}</pre>"""
     card_arm = card("3", "Teleop", arm_body, chip(arm_state_txt, "hot" if arm_run else ("warn" if arm_wait else "off")), arm_run or arm_wait)
@@ -661,10 +686,21 @@ setInterval(async () => {{
     if (!r.ok) return;
     const doc = new DOMParser().parseFromString(await r.text(), "text/html");
     const y = window.scrollY;
+    const keep = Object.fromEntries([...document.querySelectorAll(".parts input")].map(i => [i.name, i.checked]));
+    for (const i of doc.querySelectorAll(".parts input")) if (i.name in keep) i.checked = keep[i.name];
     document.body.replaceChildren(...doc.body.childNodes);
     window.scrollTo(0, y);
   }} catch (e) {{}}
 }}, 3000);
+// Walking runs on top of the arm teleop: without the arm it cannot be chosen
+function syncParts() {{
+  const f = document.querySelector(".parts"); if (!f) return;
+  const arm = f.elements.arm, walk = f.elements.walk;
+  walk.disabled = !arm.checked; if (!arm.checked) walk.checked = false;
+}}
+document.addEventListener("change", syncParts);
+new MutationObserver(syncParts).observe(document.body, {{childList: true}});
+syncParts();
 </script>
 </body></html>"""
     return web.Response(text=translate_html(body), content_type="text/html")
@@ -686,26 +722,29 @@ async def h_stop(request):
 
 
 async def h_arm(request):
-    """Confirmation page before start. ?mode=motion for standing."""
-    walk = request.query.get("mode") == "walk"
-    motion = request.query.get("mode") == "motion" or walk
+    """Confirmation page before start for the parts chosen on the page (?arm=1&grip=1&walk=1)."""
+    q = request.query
+    arm, grip, walk = "arm" in q, "grip" in q, "walk" in q
+    key = kind_of(arm, grip, walk)
+    if key is None:
+        state["msg"] = "Choose the arm and/or gripper (walking needs the arm)"
+        raise web.HTTPFound("/")
+    title = f"Confirm before starting teleop \"{TELEOP_KIND[key]}\""
+    hand = " In pass-through, the arms follow only while the middle finger is gripped, and the trigger opens/closes the gripper."
+    if key == "grip":
+        warn = "Starts the control page (8012) for the grippers only. The arms and legs are not touched. The trigger opens/closes the gripper."
+        return confirm_page(title, t(warn), "/arm/start", {"grip": 1}, GRIP_ONLY_CHECKS, "Confirmed. Start", danger=True)
     if walk:
-        title = f"Confirm before starting teleop \"{TELEOP_KIND['walk']}\""
         warn = ("The stock motion controller keeps G1 standing while teleop takes over the arms, and <b>G1 walks: left stick for forward/back/sideways (up to 0.3 m/s), "
                 "right stick for turning (up to 0.3 rad/s)</b>. The harness is removed, so there is a risk of falling. Releasing the sticks stops it. If Quest data is interrupted for 0.3 s, it pauses and stops walking. "
                 "To stop reliably, the safety person puts it into damping with the remote.")
-    elif motion:
-        title = f"Confirm before starting teleop \"{TELEOP_KIND['motion']}\""
+    else:
         warn = ("The stock motion controller keeps handling the legs and balance while teleop takes over only the arms (rt/arm_sdk). G1 stays standing, "
                 "and the remote still works. rt/arm_sdk works while standing but <b>not while damping</b>, so stand it up before starting. "
                 "Moving the arms fast can make the body sway from the reaction.")
-    else:
-        title = "Confirm before starting arm + gripper (hanging)"
-        warn = ("After confirming debug mode, teleop starts within seconds; <b>the legs and waist lock in place and both arms move slowly to the zero pose</b>.")
-    hidden = {"mode": "walk" if walk else "motion"} if motion else {}
-    checks = WALK_CHECKS if walk else (MOTION_CHECKS if motion else ARM_CHECKS)
-    return confirm_page(title, t(warn) + t(" In pass-through, the arms follow only while the middle finger is gripped, and the trigger opens/closes the gripper."),
-                        "/arm/start", hidden, checks, "Confirmed. Start", danger=True)
+    hidden = {"arm": 1, **({"grip": 1} if grip else {}), **({"walk": 1} if walk else {})}
+    checks = WALK_CHECKS if walk else MOTION_CHECKS
+    return confirm_page(title, t(warn) + (t(hand) if grip else ""), "/arm/start", hidden, checks, "Confirmed. Start", danger=True)
 
 
 async def h_ai(request):
@@ -873,9 +912,13 @@ async def h_ai_status(request):
 
 async def h_arm_start(request):
     data = await request.post()
-    walk = data.get("mode") == "walk"
-    motion = data.get("mode") == "motion" or walk
-    state["msg"] = await _in_thread(arm_start, motion, walk)
+    arm, grip, walk = "arm" in data, "grip" in data, "walk" in data
+    if kind_of(arm, grip, walk) is None:
+        state["msg"] = "Choose the arm and/or gripper (walking needs the arm)"
+    elif not arm:
+        state["msg"] = await _in_thread(start, "live")
+    else:
+        state["msg"] = await _in_thread(arm_start, True, walk, grip)
     raise web.HTTPFound("/")
 
 

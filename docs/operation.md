@@ -34,7 +34,7 @@ The arms only move if the **command path matches the state** and the **arm motor
 
 ## A. Standing start (ai keeps the legs; arms only)
 
-The reception page offers this start (and *Arm + gripper + walking*, section C). The hanging start (section B) is **terminal-only**: the page refuses it.
+The reception page offers this start (and walking, section C). In the Teleop section tick the parts to start: *Arm*, *Gripper*, *Walking*. Valid sets: arm + gripper, arm + gripper + walking, arm only (`--hand none`), arm + walking, gripper only (the standalone `quest_gripper.py`). Walking cannot be chosen without the arm. The hanging start (section B) is **terminal-only**: the page refuses it.
 The page also has confirmation-guarded buttons for stopping ai (debug mode) and restoring it; the same warnings as section B apply.
 
 1. **Hang the G1 for the first runs** (do not skip this until you have seen the whole sequence work) and put it in
@@ -52,7 +52,7 @@ The page also has confirmation-guarded buttons for stopping ai (debug mode) and 
    The page's gripper start is **live only** (the hand moves). `--dry-run` (nothing sent to the hand) and `--fake-hand`
    (no hand server, no DDS) exist only in `quest_gripper.py` run from a terminal; they are for rehearsing the Quest page and
    IPC without any motion (see section E) and do not move the arms.
-4. In the teleop section choose **Arm + gripper** and read the confirmation page (standing under ai, clear of the arms,
+4. In the teleop section tick **Arm** and **Gripper** (leave *Walking* off), press *Start* and read the confirmation page (standing under ai, clear of the arms,
    a safety person holds the remote). It lists these as text only: nothing is ticked and the server does not check them, so you must make sure of each. The page starts `launch_on_damping.py --motion`, which first checks:
    state watchdog patch applied, IK cache exists, teleop not already running, `rt/lowstate` arriving, ai running and
    the robot standing. Any failure is shown as `Not started: <reason>`; fix it, do not work around it.
@@ -104,7 +104,7 @@ state after a hanging run, leave ai released and power-cycle the robot instead o
 ## C. Walking (`--walk`)
 
 Standing mode plus the upstream sticks: left stick = forward/back/sideways (max 0.3 m/s), right stick = turn (max 0.3 rad/s).
-The page's *Arm + gripper + walking* start asks for different confirmations (harness removed, 2 m of free flat floor, a safety
+The page's start with *Walking* ticked asks for different confirmations (harness removed, 2 m of free flat floor, a safety
 person who can damp at once). This is the **least tested** path; do not use it before standing mode works for you.
 
 ## D. Standing without the page
