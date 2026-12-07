@@ -20,7 +20,7 @@ has not driven a hand since. With a port missing it aborts with an `IOException`
 
 ## Changes from the official server
 
-1. **Hand IDs and left/right are decided by port.** The official server searches IDs 0–1 and decides left/right by ID.
+1. **Hand IDs and left/right are decided by port. Check each hand's motor ID individually; do not assume 0 / 1.** The official server searches IDs 0–1 and decides left/right by ID.
    Our two hands both have ID 7, so this version searches IDs 0–14 and decides sides by port
    (first port = right, second = left; `DEX1_PORTS="<right>,<left>"`, `-` to skip a side).
    Symlinked ports are resolved with `realpath`. `DEX1_DETECT_ONLY=1` detects and exits.

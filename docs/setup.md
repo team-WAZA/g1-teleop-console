@@ -158,6 +158,17 @@ On 2026-12-07 `setup_pc.sh` built the server on Ubuntu 24.04 (the apt packages a
 If a port named in `DEX1_PORTS` does not exist, the server aborts with an `IOException` (core dump) instead of skipping it; use `-` to skip a side
 (`DEX1_PORTS=-,-` then reports `Motors not found`). It is a Linux-only program: it does not build on macOS, because the official motor SDK ships only Linux binaries. On a Mac use `quest_gripper.py --fake-hand`.
 
+### Differences from Unitree's official guide
+
+Compared with the [Dex1-1 SDK Tutorial](https://support.unitree.com/home/en/dex1-1_gripper/dex1_1):
+
+- **Motor ID and side.** The official server assumes ID 0 = right and ID 1 = left. **Check the motor ID of each hand individually; do not assume it.**
+  The hands this was prepared with both answered as ID 7, so this server searches IDs 0-14 and decides the side by serial port (first port in `DEX1_PORTS` = right, second = left).
+  Run `DEX1_DETECT_ONLY=1 <work>/dex1_port_mapped/bin/dex1_1_gripper_server -n lo` and read the detected ID and port of every hand before the first move.
+- **unitree_sdk2 is not installed system-wide.** The official guide runs `sudo make install` for unitree_sdk2. `build.sh` instead points at the cloned `unitree_sdk2` directory
+  (`-I` and `-L` flags), so no `sudo make install` is needed. The official FAQ error `unitree/idl/go2/MotorCmds_.hpp: No such file or directory`
+  means those headers were not found; here it means the unitree_sdk2 clone is missing or in the wrong place (`build.sh` checks and says so).
+
 ### USB ports
 
 The code expects fixed device names: **right hand = `/dev/rcom_ch1`, left hand = `/dev/rcom_ch2`** [code]. These are not
