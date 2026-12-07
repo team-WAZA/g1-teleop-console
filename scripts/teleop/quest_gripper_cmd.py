@@ -18,8 +18,9 @@ import uuid
 
 import zmq
 
-DATA_ENDPOINT = "ipc://@g1tc_gripper_data.ipc"
-HB_ENDPOINT = "ipc://@g1tc_gripper_hb.ipc"
+IPC_PREFIX = "@" if sys.platform == "linux" else "/tmp/"   # "@" = Linux abstract socket; macOS has none, so use a file in /tmp
+DATA_ENDPOINT = f"ipc://{IPC_PREFIX}g1tc_gripper_data.ipc"
+HB_ENDPOINT = f"ipc://{IPC_PREFIX}g1tc_gripper_hb.ipc"
 COMMANDS = {"arm": "CMD_ARM", "disarm": "CMD_DISARM", "stop": "CMD_STOP", "invert": "CMD_INVERT",
             "hand": None}   # hand <both|right|left|none> -> CMD_HAND_<...> (start / switch / stop the hand server)
 EXIT_OK, EXIT_REFUSED, EXIT_TIMEOUT = 0, 1, 2

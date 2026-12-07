@@ -861,6 +861,10 @@ def control_loop(server, bridge, hud, iface, dry, initial_hand):
 
 # ---------------------------------------------------------------- main
 def main() -> int:
+    if sys.platform != "linux":
+        # macOS starts child processes with "spawn", which cannot pickle the locally defined TeleVuer subclass. Linux already uses fork.
+        import multiprocessing
+        multiprocessing.set_start_method("fork", force=True)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--network-interface", required=True, help="wired iface to the G1 (e.g. eth0); the same value is used for the hand server")
     ap.add_argument("--hand", choices=qg.HAND_CHOICES, default="both",

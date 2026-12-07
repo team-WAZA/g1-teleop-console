@@ -46,7 +46,8 @@ MAIN = os.path.join(REPO, "scripts", "teleop", "quest_gripper.py")
 XR_DIR = os.environ.get("G1TC_XR_DIR") or os.path.join(HOME, "g1-teleop-console", "xr_teleoperate")
 CERT_DIR = os.environ.get("G1TC_CERT_DIR") or os.path.join(XR_DIR, "teleop", "televuer")
 LOG_DIR = os.environ.get("G1TC_LOG_DIR") or os.path.join(HOME, "g1-teleop-console", "logs")
-DATA_ENDPOINT = "ipc://@g1tc_gripper_data.ipc"
+IPC_PREFIX = "@" if sys.platform == "linux" else "/tmp/"   # "@" = Linux abstract socket; macOS has none, so use a file in /tmp
+DATA_ENDPOINT = f"ipc://{IPC_PREFIX}g1tc_gripper_data.ipc"
 LAUNCH = os.path.join(REPO, "scripts", "teleop", "launch_on_damping.py")
 TELEOP_DATA = "ipc://@xr_teleoperate_data.ipc"
 TELEOP_LOG = os.path.join(LOG_DIR, "teleop.log")
@@ -247,7 +248,12 @@ def pgrep(pattern: str) -> list:
             continue
         try:
             # Judge by the executable: the process name (comm) can be something other than python, which would miss a running teleop
-            if os.path.basename(os.path.realpath(f"/proc/{p}/exe")).startswith("python"):
+            if os.path.isdir("/proc"):
+                exe = os.path.basename(os.path.realpath(f"/proc/{p}/exe"))
+            else:                               # macOS: no /proc. A failed lookup must not hide a running teleop, so count it
+                exe = subprocess.run(["ps", "-p", p, "-o", "comm="], capture_output=True, text=True).stdout.strip()
+                exe = os.path.basename(exe) or "python"
+            if exe.startswith("python") or exe.startswith("Python"):
                 pids.append(p)
         except OSError:
             pass

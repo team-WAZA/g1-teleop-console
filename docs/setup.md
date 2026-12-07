@@ -82,6 +82,21 @@ export G1TC_PY=$(conda run -n tv which python)
 
 `export` is per shell: set `G1TC_PY` again in every new terminal (or put it in your shell profile).
 
+### macOS (Apple silicon)
+
+Verified 2026-12-07 on macOS arm64 for the environment, IK cache, `--check-only` and `quest_gripper.py --fake-hand`
+(not for the robot, hand server, launcher or arm teleop). Use conda-forge, not pip, for pinocchio: PyPI's `pin` has no 3.1.0,
+and conda-forge's `pinocchio=3.1.0` brings `casadi`. `nlopt` must come from conda too (pip would try to build 2.6.2 from source and fail):
+
+```bash
+# micromamba works as well as conda: https://mamba.readthedocs.io (single binary)
+micromamba create -n tv python=3.10 pinocchio=3.1.0 numpy=1.26.4 "nlopt=2.7.1" -c conda-forge --override-channels
+```
+
+Then continue with the same `pip` steps as above. Use `--network-interface lo0` (macOS names the loopback `lo0`). Limits on macOS:
+the arm teleop's own IPC (`teleop/utils/ipc.py` in upstream, abstract sockets `ipc://@...`) is Linux-only, so `--ipc` /
+`teleop_cmd.py` do not work there; run the robot side on Linux.
+
 ## 2. HTTPS certificate (needed for the Quest)
 
 ```bash

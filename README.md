@@ -13,7 +13,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
   MotionSwitcher. On 2026-12-07 the clone, submodule and patch steps of docs/setup.md were also run on macOS and on
   Ubuntu 24.04 (both patches apply cleanly to xr_teleoperate `845b25a` / televuer `766de45`, and
   `state_watchdog_patch.py --check` passes afterwards). The Python environment install (conda 3.10), IK cache,
-  `--check-only` and `quest_gripper.py --fake-hand` also ran on Ubuntu 24.04 (not yet on macOS). **Not done:** C++ build of the
+  `--check-only` and `quest_gripper.py --fake-hand` also ran on Ubuntu 24.04 and on macOS arm64 (see setup.md for the Mac steps and limits). **Not done:** C++ build of the
   hand server, running the launcher or the arm teleop, anything on hardware.
 - **Safety.** The arms move as soon as teleop starts (they go slowly to the zero pose). Hang the G1, clear the arm range,
   and have a person next to the remote who can cut power. Standing only; this is not a walking-safety package

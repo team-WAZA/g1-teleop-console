@@ -69,6 +69,9 @@ INIT_Q_MIN, INIT_Q_MAX = -0.5, 5.6      # alt: angles allowed in the init check 
 
 def other_servers() -> list:
     """PIDs of running hand servers (comm is truncated to 15 characters)."""
+    if not os.path.isdir("/proc"):              # macOS: no /proc, ask pgrep (matches the process name)
+        out = subprocess.run(["pgrep", "-f", "dex1_1_gripper"], capture_output=True, text=True).stdout.split()
+        return [p for p in out if p != str(os.getpid())]
     pids = []
     for p in os.listdir("/proc"):
         if not p.isdigit():

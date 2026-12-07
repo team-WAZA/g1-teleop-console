@@ -44,7 +44,9 @@ HUD (on by default, --no-hud to disable): at the upper right of the pass-through
 """
 import argparse
 import os
+import re
 import select
+import shutil
 import subprocess
 import sys
 import threading
@@ -54,8 +56,9 @@ from multiprocessing import Array, Value
 OPEN_DEFAULT, CLOSED_DEFAULT = 5.2, 0.05   # rad. Q_MAX / Q_MIN of dds_gripper_ramp.cpp
 KP, KD = 5.0, 0.05                          # same as the official test_gripper
 BRAKE_S = 0.5
-DATA_ENDPOINT = "ipc://@g1tc_gripper_data.ipc"   # name that does not collide with xr_teleoperate's @xr_teleoperate_data.ipc
-HB_ENDPOINT = "ipc://@g1tc_gripper_hb.ipc"
+IPC_PREFIX = "@" if sys.platform == "linux" else "/tmp/"   # "@" = Linux abstract socket; macOS has none, so use a file in /tmp
+DATA_ENDPOINT = f"ipc://{IPC_PREFIX}g1tc_gripper_data.ipc"   # name that does not collide with xr_teleoperate's @xr_teleoperate_data.ipc
+HB_ENDPOINT = f"ipc://{IPC_PREFIX}g1tc_gripper_hb.ipc"
 HUD_W, HUD_H = 600, 302                      # HUD image (RGBA). Smaller means a lighter PNG to send. Fits 1 status line + 6 guide lines. Width 600 so the longest guide line (576 px) is not clipped
 CAM_FPS = 15.0                               # frames/s of the G1 camera shown in pass-through. videohub delivers at most about 15 new images/s (fetching in parallel does not help)
 HUD_REF_H = 170                              # --hud-height refers to an image of this height (taller images keep the same text size)
@@ -937,15 +940,26 @@ def stdin_key():
 
 def local_ipv4s():
     """IPv4 addresses of this PC (excluding lo and tailscale). Used for the URLs shown for the Quest."""
-    out = subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True, text=True).stdout
-    ips = [l.split()[3].split("/")[0] for l in out.splitlines() if " lo " not in l and "tailscale" not in l]
+    if shutil.which("ip"):                      # Linux
+        out = subprocess.run(["ip", "-4", "-o", "addr"], capture_output=True, text=True).stdout
+        ips = [l.split()[3].split("/")[0] for l in out.splitlines() if " lo " not in l and "tailscale" not in l]
+    elif shutil.which("ifconfig"):              # macOS (no `ip`)
+        out = subprocess.run(["ifconfig"], capture_output=True, text=True).stdout
+        ips = [m for m in re.findall(r"\binet (\d+\.\d+\.\d+\.\d+)", out) if not m.startswith("127.")]
+    else:
+        ips = []
     return ips or ["<this PC's IP>"]
 
 
 def port_holder(port: int) -> str:
     """Description (ss output) of the process listening on port. Empty if the port is free."""
-    out = subprocess.run(["ss", "-ltnp"], capture_output=True, text=True).stdout
-    return " | ".join(" ".join(l.split()[3:]) for l in out.splitlines() if f":{port} " in l)[:200]
+    if shutil.which("ss"):                      # Linux
+        out = subprocess.run(["ss", "-ltnp"], capture_output=True, text=True).stdout
+        return " | ".join(" ".join(l.split()[3:]) for l in out.splitlines() if f":{port} " in l)[:200]
+    if shutil.which("lsof"):                    # macOS
+        out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout
+        return " | ".join(" ".join(l.split()[:2]) for l in out.splitlines()[1:])[:200]
+    return ""
 
 
 def check_free(port: int):
@@ -967,6 +981,10 @@ def install_sigterm():
 
 # ---------------------------------------------------------------- main
 def main() -> int:
+    if sys.platform != "linux":
+        # macOS starts child processes with "spawn", which cannot pickle the locally defined TeleVuer subclass. Linux already uses fork.
+        import multiprocessing
+        multiprocessing.set_start_method("fork", force=True)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--hand", "--side", dest="hand", choices=HAND_CHOICES, default="none",
                     help="Hand to use at startup. With none, choose later from the Quest page, terminal or IPC")
