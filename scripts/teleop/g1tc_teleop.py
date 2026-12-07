@@ -40,8 +40,9 @@ sys.path.insert(0, HERE)
 import quest_gripper as qg  # noqa: E402
 
 XR_DIR_DEFAULT = os.path.expanduser("~/g1-teleop-console/xr_teleoperate")
-TELEOP_DATA = "ipc://@xr_teleoperate_data.ipc"
-TELEOP_HB = "ipc://@xr_teleoperate_hb.ipc"
+IPC_PREFIX = "@" if sys.platform == "linux" else "/tmp/"   # must match the patched teleop/utils/ipc.py
+TELEOP_DATA = f"ipc://{IPC_PREFIX}xr_teleoperate_data.ipc"
+TELEOP_HB = f"ipc://{IPC_PREFIX}xr_teleoperate_hb.ipc"
 
 GS = {"armed": False, "invert": False, "links": {}, "lock": threading.Lock(), "dry": False, "teleop": {}, "tv": None, "motion": False,
       "paused": False, "resume_until": 0.0, "grip_prev": {"left": False, "right": False},

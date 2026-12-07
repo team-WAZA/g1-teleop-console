@@ -49,7 +49,7 @@ LOG_DIR = os.environ.get("G1TC_LOG_DIR") or os.path.join(HOME, "g1-teleop-consol
 IPC_PREFIX = "@" if sys.platform == "linux" else "/tmp/"   # "@" = Linux abstract socket; macOS has none, so use a file in /tmp
 DATA_ENDPOINT = f"ipc://{IPC_PREFIX}g1tc_gripper_data.ipc"
 LAUNCH = os.path.join(REPO, "scripts", "teleop", "launch_on_damping.py")
-TELEOP_DATA = "ipc://@xr_teleoperate_data.ipc"
+TELEOP_DATA = f"ipc://{IPC_PREFIX}xr_teleoperate_data.ipc"
 TELEOP_LOG = os.path.join(LOG_DIR, "teleop.log")
 MODE_CHECK = os.path.join(REPO, "scripts", "teleop", "mode_check.py")
 MONITOR = os.path.join(REPO, "scripts", "teleop", "g1_monitor.py")

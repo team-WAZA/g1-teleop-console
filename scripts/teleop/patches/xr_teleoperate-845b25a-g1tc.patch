@@ -622,3 +622,55 @@ index 48ad835..bb2d4b3 100644
              return status, result
          except Exception as e:
              return None, None
+diff --git a/teleop/utils/ipc.py b/teleop/utils/ipc.py
+index 1c35494..6e92d01 100644
+--- a/teleop/utils/ipc.py
++++ b/teleop/utils/ipc.py
+@@ -1,10 +1,14 @@
+ import os
++import sys
+ import zmq
+ import time
+ import threading
+ import logging_mp
+ logger_mp = logging_mp.getLogger(__name__)
+ 
++# PATCH(portable-ipc): "@" is the Linux abstract socket namespace; macOS has none, so use a file in /tmp.
++_IPC_PREFIX = "@" if sys.platform == "linux" else "/tmp/"
++
+ """
+ # Client → Server (Request)
+ 1) launch
+@@ -89,12 +93,12 @@ class IPC_Server:
+ 
+         self.ctx = zmq.Context.instance()
+         self.rep_socket = self.ctx.socket(zmq.REP)
+-        self.rep_socket.bind("ipc://@xr_teleoperate_data.ipc")
++        self.rep_socket.bind(f"ipc://{_IPC_PREFIX}xr_teleoperate_data.ipc")
+         logger_mp.info("[IPC_Server] Listening to Data at ipc://@xr_teleoperate_data.ipc")
+ 
+         # heartbeat IPC (PUB/SUB)
+         self.pub_socket = self.ctx.socket(zmq.PUB)
+-        self.pub_socket.bind("ipc://@xr_teleoperate_hb.ipc")
++        self.pub_socket.bind(f"ipc://{_IPC_PREFIX}xr_teleoperate_hb.ipc")
+         logger_mp.info("[IPC_Server] Publishing HeartBeat at ipc://@xr_teleoperate_hb.ipc")
+ 
+     def _data_loop(self):
+@@ -212,7 +216,7 @@ class IPC_Client:
+ 
+         self.sub_socket = self.ctx.socket(zmq.SUB)
+         self.sub_socket.setsockopt(zmq.RCVHWM, 1)
+-        self.sub_socket.connect("ipc://@xr_teleoperate_hb.ipc")
++        self.sub_socket.connect(f"ipc://{_IPC_PREFIX}xr_teleoperate_hb.ipc")
+         self.sub_socket.setsockopt_string(zmq.SUBSCRIBE, "")
+         logger_mp.info("[IPC_Client] Subscribed to HeartBeat at ipc://@xr_teleoperate_hb.ipc")
+ 
+@@ -221,7 +225,7 @@ class IPC_Client:
+ 
+         # data IPC (REQ/REP)
+         self.req_socket = self.ctx.socket(zmq.REQ)
+-        self.req_socket.connect("ipc://@xr_teleoperate_data.ipc")
++        self.req_socket.connect(f"ipc://{_IPC_PREFIX}xr_teleoperate_data.ipc")
+         logger_mp.info("[IPC_Client] Connected to Data at ipc://@xr_teleoperate_data.ipc")
+ 
+     def _make_reqid(self) -> str:

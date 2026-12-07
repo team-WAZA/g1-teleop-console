@@ -27,8 +27,9 @@ from typing import Any
 import zmq
 
 # Endpoints from xr_teleoperate teleop/utils/ipc.py
-DATA_ENDPOINT = "ipc://@xr_teleoperate_data.ipc"
-HB_ENDPOINT = "ipc://@xr_teleoperate_hb.ipc"
+IPC_PREFIX = "@" if sys.platform == "linux" else "/tmp/"   # must match the patched teleop/utils/ipc.py
+DATA_ENDPOINT = f"ipc://{IPC_PREFIX}xr_teleoperate_data.ipc"
+HB_ENDPOINT = f"ipc://{IPC_PREFIX}xr_teleoperate_hb.ipc"
 COMMANDS = {"start": "CMD_START", "stop": "CMD_STOP", "record": "CMD_RECORD_TOGGLE"}
 TELEOP_PROCESS = "teleop_hand_and_arm.py"
 CONFIRM_WORD = "yes"

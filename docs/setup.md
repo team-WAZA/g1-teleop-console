@@ -93,9 +93,10 @@ and conda-forge's `pinocchio=3.1.0` brings `casadi`. `nlopt` must come from cond
 micromamba create -n tv python=3.10 pinocchio=3.1.0 numpy=1.26.4 "nlopt=2.7.1" -c conda-forge --override-channels
 ```
 
-Then continue with the same `pip` steps as above. Use `--network-interface lo0` (macOS names the loopback `lo0`). Limits on macOS:
-the arm teleop's own IPC (`teleop/utils/ipc.py` in upstream, abstract sockets `ipc://@...`) is Linux-only, so `--ipc` /
-`teleop_cmd.py` do not work there; run the robot side on Linux.
+Then continue with the same `pip` steps as above. Use `--network-interface lo0` (macOS names the loopback `lo0`). The scripts also use
+`/tmp/` socket files instead of Linux abstract sockets (`ipc://@...`) on macOS, and the xr_teleoperate patch makes upstream's `teleop/utils/ipc.py` do the same,
+so the arm teleop's `--ipc` / `teleop_cmd.py` / the launcher agree on both OSes. On macOS the ZMQ IPC (hand and arm) was exercised with a real
+server/client round trip on 2026-12-07; the robot side (DDS, arm control) was not run there: **[unverified]**.
 
 ## 2. HTTPS certificate (needed for the Quest)
 
