@@ -1,7 +1,7 @@
 # Dex1-1 hand server (modified)
 
 Source of the `dex1_1_gripper_server` that `g1tc_teleop.py`, `gripper_check.py` and `quest_gripper.py` start.
-It is a modified copy of Unitree's [dex1_1_service](https://github.com/unitreerobotics/dex1_1_service) (BSD-3-Clause, see `LICENSE`).
+It is a modified copy of Unitree's [dex1_1_service](https://github.com/unitreerobotics/dex1_1_service) (BSD-3-Clause, see `LICENSE`). Unitree's guide: [Dex1-1 SDK Tutorial](https://support.unitree.com/home/en/dex1-1_gripper/dex1_1).
 
 | File | Content |
 |---|---|

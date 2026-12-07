@@ -7,7 +7,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 > 純正モード確認 `mode_check.py`）。**実機では未確認**（この公開版は実機なしの環境で整理しただけ）。立位・吊り下げ・安全係つきでのみ使うこと。
 
 > **Platform:** the arm teleop and the reception page run on Linux and macOS. The **hand server** (`scripts/teleop/dex1_server/`) is a **Linux-only program**:
-> it is built on the official Dex1-1 motor SDK, which Unitree ships as Linux binaries. To try the rest on a Mac without a hand, use `quest_gripper.py --fake-hand`.
+> it is built on the official Dex1-1 motor SDK, which Unitree ships as Linux binaries (official guide: [Dex1-1 SDK Tutorial](https://support.unitree.com/home/en/dex1-1_gripper/dex1_1)). To try the rest on a Mac without a hand, use `quest_gripper.py --fake-hand`.
 
 ## Status — read this first
 
