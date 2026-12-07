@@ -221,13 +221,14 @@ Two more checks use the same fake robot (also `--iface lo` / `lo0`; each prints 
 ```bash
 # whole arm teleop: starts g1tc_teleop.py, waits for "Press [r] to start", drives it with teleop_cmd.py status / start / stop, expects exit 0 and 7/7
 $G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/teleop_flow_check.py --iface lo --xr-dir ~/g1-teleop-console/xr_teleoperate
-# reception page: starts quest_launcher.py on port 18013 and GETs its pages over HTTPS (read-only, presses no button), expects 7/7
+# reception page: starts quest_launcher.py on port 18013 and GETs its pages over HTTPS (read-only, presses no button), and checks the EN/日本語 switch, expects 12/12
 $G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/launcher_check.py --iface lo --xr-dir ~/g1-teleop-console/xr_teleoperate
 ```
 
 `teleop_flow_check.py` has no Quest and no hand (`--hand none`): it does not exercise the Quest page, the camera or the grippers.
 All three checks passed on Ubuntu 24.04 and macOS arm64 on 2026-12-07 (the flow check three times in a row on each). To rehearse the Quest page without any motion, see operation.md section E
 (`quest_gripper.py --fake-hand`; it served HTTPS on 8012 and answered 200 there).
+The language switch added later (12 checks in `launcher_check.py`, `i18n_check.py`) was run on macOS only; it has not been re-run on Linux.
 
 ## 7. Start the reception page
 
@@ -236,4 +237,11 @@ export G1TC_PY=...                       # from section 1
 $G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/quest_launcher.py --iface <wired-iface>
 ```
 
-On the Quest browser open `https://<PC IP>:8013`. Then go to [operation.md](operation.md).
+On the Quest browser open `https://<PC IP>:8013`.
+
+The page is in English or Japanese. Press **EN** / **日本語** in the header (it sets the cookie `g1tc_lang`); with no cookie the browser's
+`Accept-Language` decides, and English is the fallback. Only this page is translated: the teleop page (8012), the terminal messages and the
+output of the gripper check shown in the page's *Output* box stay English. The Japanese was written by the author of this repo, not reviewed by a native
+reader. After adding text to `quest_launcher.py`, run `python3 -I scripts/teleop/i18n_check.py` to list English text that has no Japanese yet.
+
+Then go to [operation.md](operation.md).

@@ -40,7 +40,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 
 | Path | Role |
 |---|---|
-| `scripts/teleop/quest_launcher.py` | HTTPS reception page (port 8013): robot state, gripper check, start/stop teleop |
+| `scripts/teleop/quest_launcher.py` | HTTPS reception page (port 8013, English / 日本語): robot state, gripper check, start/stop teleop |
 | `scripts/teleop/g1tc_teleop.py` | Runs upstream `teleop_hand_and_arm.py` with the Quest page/HUD and an extended Dex1 controller (port 8012) |
 | `scripts/teleop/quest_gripper.py`, `gripper_check.py`, `quest_gripper_cmd.py` | Gripper control, check, and IPC commands |
 | `scripts/teleop/launch_on_damping.py` | Starts teleop when the safety person puts the robot in damping |

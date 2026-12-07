@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -21,12 +22,39 @@ START_WAIT_S = 20
 PAGES = ("/", "/arm", "/ai", "/mode", "/grip")
 
 
-def get(path):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def get(path, headers=None, follow=True):
+    """(status, body) or, with follow=False, (status, body, response headers) so a redirect can be inspected."""
     ctx = ssl.create_default_context()
     ctx.check_hostname = False
     ctx.verify_mode = ssl.CERT_NONE
-    with urllib.request.urlopen(f"https://127.0.0.1:{PORT}{path}", context=ctx, timeout=15) as r:
-        return r.status, r.read().decode("utf-8", "replace")
+    handlers = [urllib.request.HTTPSHandler(context=ctx)] + ([] if follow else [NoRedirect()])
+    req = urllib.request.Request(f"https://127.0.0.1:{PORT}{path}", headers=headers or {})
+    try:
+        r = urllib.request.build_opener(*handlers).open(req, timeout=15)
+    except urllib.error.HTTPError as e:   # a redirect when follow=False
+        r = e
+    body = r.read().decode("utf-8", "replace")
+    return (r.status, body) if follow else (r.status, body, r.headers)
+
+
+def has_ja(text):
+    return any("\u3040" <= c <= "\u30ff" or "\u4e00" <= c <= "\u9fff" for c in text)
+
+
+def check_language(check):
+    """English by default; Japanese by cookie or Accept-Language; /lang sets the cookie and goes back."""
+    check(not has_ja(get("/mode")[1].split("</header>")[0].replace("日本語", "")), "language: English by default (header)")
+    ja = get("/mode", {"Cookie": "g1tc_lang=ja"})[1]
+    check("ダンピング" in ja, "language: cookie g1tc_lang=ja gives a Japanese page")
+    check("ダンピング" in get("/mode", {"Accept-Language": "ja,en;q=0.5"})[1], "language: Accept-Language ja gives a Japanese page")
+    check("ダンピング" not in get("/mode", {"Cookie": "g1tc_lang=en", "Accept-Language": "ja"})[1], "language: the cookie wins over Accept-Language")
+    status, _, h = get("/lang?l=ja", follow=False)
+    check(status in (302, 303) and "g1tc_lang=ja" in h.get("Set-Cookie", "") and h.get("Location") == "/", "language: /lang?l=ja sets the cookie and redirects")
 
 
 def main():
@@ -63,6 +91,7 @@ def main():
                     check(status == 200 and len(text) > 200, f"GET {path} -> {status} ({len(text)} bytes)")
                 except Exception as e:  # noqa: BLE001
                     check(False, f"GET {path}: {e}")
+            check_language(check)
     finally:
         try:
             os.killpg(launcher.pid, signal.SIGTERM)

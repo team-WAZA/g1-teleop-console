@@ -35,8 +35,11 @@ import subprocess
 import sys
 import time
 import uuid
+from urllib.parse import urlparse
 
 from aiohttp import web
+
+from i18n import LANGS, get_lang, pick_lang, set_lang, t, tf, translate_html
 
 HOME = os.path.expanduser("~")
 # Locations differ per environment. Default is ~/g1-teleop-console; override with G1TC_* environment variables.
@@ -443,6 +446,9 @@ a{color:inherit;text-decoration:none}
 .brand{display:flex;align-items:baseline;gap:10px;margin-right:auto}
 .brand b{font-size:22px;letter-spacing:.08em}
 .brand span{color:var(--muted);font-size:14px}
+.lang{display:flex;gap:4px}
+.lang a{padding:6px 10px;border:1px solid var(--border);border-radius:8px;color:var(--muted);font-size:14px;font-weight:700}
+.lang a.on{background:var(--accent);border-color:var(--accent);color:#fff}
 .chips{display:flex;flex-wrap:wrap;gap:8px;padding:0 18px 12px}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;font-size:14px;font-weight:600;
   background:var(--surface2);border:1px solid var(--border);color:var(--muted)}
@@ -545,7 +551,7 @@ def page(request: web.Request) -> web.Response:
         now_txt, now_cls = "Standalone gripper running (started from a terminal)", "hot"
     else:
         now_txt, now_cls = "Teleop stopped", "off"
-    open_btn = (f'<a class="open on" href="{main_url}">Open control page (8012) -></a>' if serving
+    open_btn = (f'<a class="open on" href="{main_url}">Open control page (8012) -&gt;</a>' if serving
                 else '<a class="open disabled">Control page (8012): teleop is not running</a>')
     msg = f'<div class="toast">{E(state["msg"])}</div>' if state["msg"] else ""
 
@@ -557,8 +563,7 @@ def page(request: web.Request) -> web.Response:
     arm_body = f"""<div class="stack-btns">
 <a href="/arm?mode=walk"><button class="go" {'disabled' if (no_start or not ai_on) else ''}><span class="stack">Start: {TELEOP_KIND["walk"]}<small>To confirmation page</small></span></button></a>
 <form method="post" action="/arm/stop"><button class="danger" {'' if (arm_run or arm_wait) else 'disabled'}>Stop (return arms, then exit)</button></form></div>
-<p class="hint">In pass-through, the arms follow only while the middle finger is gripped, and the trigger opens/closes the gripper. Left stick moves
-forward/back/sideways, right stick turns (it does not walk unless a stick is touched). Can only be started while G1 is standing under the stock motion controller{'' if ai_on else ' (the stock controller is not running now; stand it up with the remote)'}.</p>
+<p class="hint">In pass-through, the arms follow only while the middle finger is gripped, and the trigger opens/closes the gripper. Left stick moves forward/back/sideways, right stick turns (it does not walk unless a stick is touched). Can only be started while G1 is standing under the stock motion controller{'.' if ai_on else ' (the stock controller is not running now; stand it up with the remote).'}</p>
 <span class="label">Log</span><pre>{arm_log}</pre>"""
     card_arm = card("3", "Teleop", arm_body, chip(arm_state_txt, "hot" if arm_run else ("warn" if arm_wait else "off")), arm_run or arm_wait)
 
@@ -595,7 +600,7 @@ forward/back/sideways, right stick turns (it does not walk unless a stick is tou
         top = f'<div class="kv">{chip(mon.get("error", "Unavailable"), "off")}</div>'
         motor_html = ""
     mode_btns = ('<a class="wide" href="/mode?fsm=%d"><button class="primary"><span class="stack">To regular mode'
-                 '<small>Ready mode -> regular, automatically (to confirmation page)</small></span></button></a>' % REGULAR)
+                 '<small>Ready mode -&gt; regular, automatically (to confirmation page)</small></span></button></a>' % REGULAR)
     for n, b, d in FSM_BUTTONS:
         if n == 1:
             mode_btns = (f'<form class="wide" method="post" action="/mode/set"><input type="hidden" name="fsm" value="1">'
@@ -645,7 +650,7 @@ forward/back/sideways, right stick turns (it does not walk unless a stick is tou
 <a href="/grip?op=calibrate&side=both"><button class="caution" {dis}><span class="stack">Calibrate: both hands<small>Close by hand and write the zero point (to confirmation page)</small></span></button></a>
 </div>{gc_csv}
 <p class="hint">{'Unavailable while teleop (3) is running (two hand servers cannot run at once).' if (run or arm_run or arm_wait) else
- 'If it does not move: inspect -> (if there is an MError, power-cycle the 24 V) -> open/close test. Calibrate only if the fully-closed position is off.'}</p>
+ 'If it does not move: inspect -&gt; (if there is an MError, power-cycle the 24 V) -&gt; open/close test. Calibrate only if the fully-closed position is off.'}</p>
 <span class="label">Output</span><pre>{gc_log}</pre>"""
     card_gc = card("2", "Gripper inspection / init", gc_body, gc_status, gc_run)
 
@@ -665,7 +670,7 @@ forward/back/sideways, right stick turns (it does not walk unless a stick is tou
         head += chip("Gripper: " + ("OK" if gc_result.startswith("OK") else "NG"), "ok" if gc_result.startswith("OK") else "hot")
     body = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>G1 Teleop Console</title><style>{CSS}</style></head><body>
-<header class="appbar"><div class="appbar-row"><div class="brand"><b>G1TC</b><span>Teleop launcher</span></div>{open_btn}</div>
+<header class="appbar"><div class="appbar-row"><div class="brand"><b>G1TC</b><span>Teleop launcher</span></div>{lang_switch()}{open_btn}</div>
 <div class="chips">{head}</div></header>
 {msg}
 <main class="grid"><div class="col">{card_g1}</div><div class="col">{card_gc}{card_arm}</div></main>
@@ -683,7 +688,7 @@ setInterval(async () => {{
 }}, 3000);
 </script>
 </body></html>"""
-    return web.Response(text=body, content_type="text/html")
+    return web.Response(text=translate_html(body), content_type="text/html")
 
 async def h_index(request):
     return page(request)
@@ -720,7 +725,7 @@ async def h_arm(request):
         warn = ("After confirming debug mode, teleop starts within seconds; <b>the legs and waist lock in place and both arms move slowly to the zero pose</b>.")
     hidden = {"mode": "walk" if walk else "motion"} if motion else {}
     checks = WALK_CHECKS if walk else (MOTION_CHECKS if motion else ARM_CHECKS)
-    return confirm_page(title, warn + " In pass-through, the arms follow only while the middle finger is gripped, and the trigger opens/closes the gripper.",
+    return confirm_page(title, t(warn) + t(" In pass-through, the arms follow only while the middle finger is gripped, and the trigger opens/closes the gripper."),
                         "/arm/start", hidden, checks, "Confirmed. Start", danger=True)
 
 
@@ -735,7 +740,7 @@ async def h_ai(request):
         title, warn, action, label = ("Confirm before stopping the stock motion controller",
                                       "Stops Unitree's stock motion controller (internal name ai) and enters debug mode. <b>Balance control stops and the whole body goes limp.</b>",
                                       "/ai/release", "Confirmed. Stop it (to debug mode)")
-    return confirm_page(title, warn, action, {}, AI_CHECKS, label, danger=op != "restore")
+    return confirm_page(title, t(warn), action, {}, AI_CHECKS, label, danger=op != "restore")
 
 
 async def _in_thread(fn, *a):
@@ -755,7 +760,7 @@ async def h_mode(request):
                 "From zero torque, damping is inserted first. The legs move a lot while standing up. If it does not stand, it stops partway")
     if item is None:
         raise web.HTTPFound("/")
-    return confirm_page(f"Confirm before switching to \"{item[1]}\"", html.escape(item[2]) + ". G1's whole-body behavior will change.",
+    return confirm_page(f"Confirm before switching to \"{item[1]}\"", html.escape(t(item[2])) + t(". G1's whole-body behavior will change."),
                         "/mode/set", {"fsm": fsm}, AI_CHECKS, "Confirmed. Switch")
 
 
@@ -765,36 +770,66 @@ def confirm_page(title, warn, action, hidden: dict, checks: dict, label, extra="
     hid = "".join(f'<input type="hidden" name="{k}" value="{html.escape(str(v))}">' for k, v in hidden.items())
     body = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>G1TC {html.escape(title)}</title><style>{CSS}</style></head><body>
-<header class="appbar"><div class="appbar-row"><div class="brand"><b>G1TC</b><span>Confirm</span></div></div></header>
+<header class="appbar"><div class="appbar-row"><div class="brand"><b>G1TC</b><span>Confirm</span></div>{lang_switch()}</div></header>
 <div class="confirm"><h1>{html.escape(title)}</h1><div class="warnbox">{warn}</div>
 <form method="post" action="{action}">{hid}{extra}{items}
 <div class="actions"><a class="btn ghost" href="/">Back</a>
 <button class="{'danger' if danger else 'primary'}">{html.escape(label)}</button></div></form></div></body></html>"""
-    return web.Response(text=body, content_type="text/html")
+    return web.Response(text=translate_html(body), content_type="text/html")
 
 async def h_grip(request):
     op, side = request.query.get("op", ""), request.query.get("side", "")
     if op not in ("test", "calibrate", "grasp") or side not in GRIP_SIDES:
         raise web.HTTPFound("/")
+    speed_name, speed_detail = GRIP_SPEED[state["gc_speed"]]
+    strength_name, push = GRIP_STRENGTH[state["gc_strength"]]
     if op == "grasp":
         title = f"Confirm before gripper grasp test ({GRIP_SIDES[side]})"
-        warn = (f"Restarts the hand server, then the gripper <b>opens fully -> waits 3 s (put an object between the fingers and support it) -> closes at {GRIP_SPEED[state['gc_speed']][1].split(', ')[0]}</b>. "
-                f"After contact, it squeezes only up to {GRIP_STRENGTH[state['gc_strength']][1]} from the contact angle (strength {GRIP_STRENGTH[state['gc_strength']][0]}). "
-                "<b>It holds for 5 s and then opens</b>, so take the object then. "
-                "If the temperature reaches 70 C or an MError appears, it opens immediately and aborts. Torque, temperature, angle, etc. are all saved to a CSV, with a link in (2). About 15 s in total.")
+        warn = tf("Restarts the hand server, then the gripper <b>opens fully -> waits 3 s (put an object between the fingers and support it) -> closes at {speed}</b>. "
+                  "After contact, it squeezes only up to {push} from the contact angle (strength {strength}). "
+                  "<b>It holds for 5 s and then opens</b>, so take the object then. "
+                  "If the temperature reaches 70 C or an MError appears, it opens immediately and aborts. Torque, temperature, angle, etc. are all saved to a CSV, with a link in (2). About 15 s in total.",
+                  speed=t(speed_detail.split(", ")[0]), push=t(push), strength=t(strength_name))
         return confirm_page(title, warn, "/grip/run", {"op": op, "side": side}, GRIP_GRASP_CHECKS, "Confirmed. Start")
     if op == "test":
         title = f"Confirm before gripper open/close test ({GRIP_SIDES[side]})"
-        warn = (f"Restarts the hand server, then moves the gripper <b>fully closed -> fully open -> fully closed</b> at {GRIP_SPEED[state['gc_speed']][1]} (speed {GRIP_SPEED[state['gc_speed']][0]}), ending closed. "
-                f"Strength is {GRIP_STRENGTH[state['gc_strength']][0]} (command up to {GRIP_STRENGTH[state['gc_strength']][1]} beyond the measured angle). Weak is slower (about 1 rad/s; about 25 s in total). "
-                "Nothing is sent to the arms. The hand server is stopped when it finishes.")
+        warn = tf("Restarts the hand server, then moves the gripper <b>fully closed -> fully open -> fully closed</b> at {speed_detail} (speed {speed}), ending closed. "
+                  "Strength is {strength} (command up to {push} beyond the measured angle). Weak is slower (about 1 rad/s; about 25 s in total). "
+                  "Nothing is sent to the arms. The hand server is stopped when it finishes.",
+                  speed_detail=t(speed_detail), speed=t(speed_name), strength=t(strength_name), push=t(push))
         checks = GRIP_TEST_CHECKS
     else:
         title = f"Confirm before gripper calibration ({GRIP_SIDES[side]})"
-        warn = ("Does the same as the stock hand server's calibration (-c). <b>It writes the current angle to the motor as the zero point</b>. "
+        warn = t("Does the same as the stock hand server's calibration (-c). <b>It writes the current angle to the motor as the zero point</b>. "
                 "Press the grippers of <b>both hands</b> fully closed by hand (written right then left, one after the other). Writing takes a few seconds. When done, let go and check the range with the open/close test.")
         checks = GRIP_CAL_CHECKS
     return confirm_page(title, warn, "/grip/run", {"op": op, "side": side}, checks, "Confirmed. Start")
+
+
+LANG_COOKIE = "g1tc_lang"
+
+
+def lang_switch() -> str:
+    cur = get_lang()
+    return '<div class="lang">' + "".join(
+        f'<a href="/lang?l={code}"{" class=on" if code == cur else ""}>{label}</a>' for code, label in (("en", "EN"), ("ja", "日本語"))) + "</div>"
+
+
+@web.middleware
+async def lang_middleware(request, handler):
+    set_lang(pick_lang(request.cookies.get(LANG_COOKIE), request.headers.get("Accept-Language")))
+    return await handler(request)
+
+
+async def h_lang(request):
+    """Remember the language in a cookie and go back to the page that asked (same host only)."""
+    lang = request.query.get("l", "")
+    ref = urlparse(request.headers.get("Referer", ""))
+    back = (ref.path + ("?" + ref.query if ref.query else "")) if ref.netloc == request.host and ref.path != "/lang" else "/"
+    resp = web.HTTPFound(back)
+    if lang in LANGS:
+        resp.set_cookie(LANG_COOKIE, lang, max_age=365 * 24 * 3600, path="/", secure=True, samesite="Lax")
+    raise resp
 
 
 async def h_log(request):
@@ -900,12 +935,12 @@ def main() -> int:
     threading.Thread(target=_ai_watch, daemon=True).start()
     ctx = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
     ctx.load_cert_chain(os.path.join(CERT_DIR, "cert.pem"), os.path.join(CERT_DIR, "key.pem"))
-    app = web.Application()
+    app = web.Application(middlewares=[lang_middleware])
     app.add_routes([web.get("/", h_index), web.post("/start", h_start), web.post("/stop", h_stop),
                     web.get("/arm", h_arm), web.post("/arm/start", h_arm_start), web.post("/arm/stop", h_arm_stop),
                     web.get("/ai", h_ai), web.post("/ai/release", h_ai_release), web.post("/ai/restore", h_ai_restore),
                     web.post("/ai/status", h_ai_status), web.get("/mode", h_mode), web.post("/mode/set", h_mode_set),
-                    web.get("/grip", h_grip), web.post("/grip/run", h_grip_run), web.post("/grip/strength", h_grip_strength), web.post("/grip/speed", h_grip_speed), web.get("/logs/{name}", h_log)])
+                    web.get("/lang", h_lang), web.get("/grip", h_grip), web.post("/grip/run", h_grip_run), web.post("/grip/strength", h_grip_strength), web.post("/grip/speed", h_grip_speed), web.get("/logs/{name}", h_log)])
 
     def _stop_monitor():                       # The monitor runs in its own session (start_new_session), so it outlives this server. Always stop it
         state["quitting"] = True               # Stop the restart loop first
