@@ -18,7 +18,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
   `arm_dds_check.py` (arm controller and state watchdog), `launcher_check.py` (reception page) and `teleop_flow_check.py` (the whole arm teleop,
   started and stopped with `teleop_cmd.py`), and the patched IPC answered a real round trip. The hand server built on Ubuntu 24.04.
   **Not done:** anything on hardware (a real G1, the Dex1 control box, the udev names), the Quest browser itself (page, certificate,
-  controller input), the hand server driving a hand, and the hand server on macOS.
+  controller input), the hand server driving a hand, and the hand server on macOS (it cannot be built there: the official motor SDK is Linux-only binaries).
 - **Safety.** The arms move as soon as teleop starts (they go slowly to the zero pose). Hang the G1, clear the arm range,
   and have a person next to the remote who can cut power. Standing only; this is not a walking-safety package
   (`--walk` exists but needs `--motion` and has had the least testing).

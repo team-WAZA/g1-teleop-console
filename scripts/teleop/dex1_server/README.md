@@ -15,6 +15,9 @@ It is a modified copy of Unitree's [dex1_1_service](https://github.com/unitreero
 the changes below were used on a real robot before publication, but this exact `main.cpp` (including the compile-time speed limit)
 has not driven a hand since. With a port missing it aborts with an `IOException`; pass `-` for a side you do not have (`DEX1_PORTS=-,-`).
 
+**Linux only.** The official motor SDK (`libUnitreeMotorSDK_*.so`) is shipped as Linux ELF binaries without source, so this server cannot be built on macOS
+(checked 2026-12-07). Use `quest_gripper.py --fake-hand` there.
+
 ## Changes from the official server
 
 1. **Hand IDs and left/right are decided by port.** The official server searches IDs 0–1 and decides left/right by ID.

@@ -156,7 +156,7 @@ The speed limit is 2.0 rad/s unless you rebuild with `G1TC_DEX1_MAX_DQ` (see `sc
 On 2026-12-07 `setup_pc.sh` built the server on Ubuntu 24.04 (the apt packages above, `dex1_1_service` `ced3216`; `ldd` shows no missing library), and with
 `DEX1_DETECT_ONLY=1` and no box attached it started and reported the missing port. Running it against the real control box is **[unverified]**.
 If a port named in `DEX1_PORTS` does not exist, the server aborts with an `IOException` (core dump) instead of skipping it; use `-` to skip a side
-(`DEX1_PORTS=-,-` then reports `Motors not found`). It is a Linux-only build (serial ports, `/dev/rcom_*`); macOS was not tried.
+(`DEX1_PORTS=-,-` then reports `Motors not found`). It does not build on macOS (checked 2026-12-07): the motor protocol and serial code ship only as Linux ELF binaries (`libUnitreeMotorSDK_Arm64.so`, `libUnitreeMotorSDK_Linux64.so` in `dex1_1_service/lib`, no source), and the unitree_sdk2 prebuilt libraries (`lib/` and `thirdparty/lib/`, `aarch64` and `x86_64`) are ELF too. On a Mac use `quest_gripper.py --fake-hand` instead.
 
 ### USB ports
 
