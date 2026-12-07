@@ -58,8 +58,23 @@ cd unitree_sdk2_python && pip install -e .
 Upstream notes the SDK commit must be new enough for your xr_teleoperate version (see its README, Note 1, and follow the
 commit it names). `unitree_sdk2` (C++, used by the hand server, section 5) is built for x86_64 or aarch64 with cmake [upstream].
 
-This project's launcher also needs `aiohttp` and `pyzmq`: `pip install aiohttp pyzmq` [code]. Use **one** environment for
-everything and point `G1TC_PY` at its interpreter:
+Upstream's README at the pinned commit does not list everything the code imports. These extra steps were needed
+(run inside the `tv` environment; found on a clean Ubuntu 24.04 + conda Python 3.10 install on 2026-12-07, not on a robot):
+
+```bash
+cd ~/g1-teleop-console/xr_teleoperate
+pip install -r requirements.txt                        # meshcat (IK), rerun-sdk, matplotlib, sshkeyboard
+pip install -e teleop/robot_control/dex-retargeting    # submodule; imported by the hand controller
+pip install "params-proto==2.13.2"                     # see below
+pip install aiohttp pyzmq pyyaml                       # this project's launcher; pyyaml is needed by teleimager
+```
+
+`params-proto` is pinned because `vuer 0.0.60` (pulled in by televuer) requires `>=2.13.0` but breaks with the current 3.x
+(`ImportError: cannot import name 'Vuer' from 'vuer'`, hidden behind a message that tells you to `pip install 'vuer[all]'`, which does not help).
+`pip` may warn about `pin 2.7.0` next to conda's `pinocchio 3.1.0`; both coexist and `import pinocchio` reports 3.1.0.
+`pip check` should print `No broken requirements found.`
+
+Use **one** environment for everything and point `G1TC_PY` at its interpreter:
 
 ```bash
 export G1TC_PY=$(conda run -n tv which python)
@@ -157,8 +172,9 @@ $G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/g1tc_teleop.py --network-interf
 ```
 
 `--check-only` [code] applies the in-process replacements and exits before touching the robot; it prints lines starting
-with `check-only:`. Whether it succeeds on a bare PC with no robot network is **[unverified]**: if it fails with a DDS or
-interface error, retry with your real wired interface name before starting the robot.
+with `check-only:`. It printed two `check-only:` lines and exited 0 with `--network-interface lo` on a PC without a robot
+(Ubuntu 24.04, conda Python 3.10, 2026-12-07). To rehearse the Quest page without any motion, see operation.md section E
+(`quest_gripper.py --fake-hand`; it served HTTPS on 8012 and answered 200 there).
 
 ## 7. Start the reception page
 
