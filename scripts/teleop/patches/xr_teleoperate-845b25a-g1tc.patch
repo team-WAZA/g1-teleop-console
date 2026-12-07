@@ -1,10 +1,5 @@
- teleop/robot_control/robot_arm.py | 146 ++++++++++++++++++++++++++++---
- teleop/teleop_hand_and_arm.py     | 176 +++++++++++++++++++++++++++++++++-----
- teleop/utils/episode_writer.py    |   2 +
- teleop/utils/motion_switcher.py   |  35 +++++++-
- 4 files changed, 324 insertions(+), 35 deletions(-)
 diff --git a/teleop/robot_control/robot_arm.py b/teleop/robot_control/robot_arm.py
-index d7d074f..793f039 100644
+index d7d074f..aefc3da 100644
 --- a/teleop/robot_control/robot_arm.py
 +++ b/teleop/robot_control/robot_arm.py
 @@ -1,4 +1,7 @@
@@ -15,7 +10,7 @@ index d7d074f..793f039 100644
  import threading
  import time
  from enum import IntEnum
-@@ -20,6 +23,67 @@ kTopicLowCommand_Debug  = "rt/lowcmd"
+@@ -20,6 +23,79 @@ kTopicLowCommand_Debug  = "rt/lowcmd"
  kTopicLowCommand_Motion = "rt/arm_sdk"
  kTopicLowState = "rt/lowstate"
  
@@ -77,13 +72,25 @@ index d7d074f..793f039 100644
 +                    pass
 +    except BaseException:
 +        pass
++    try:
++        # PATCH(portable-ipc): macOS has no /proc, so find the children with pgrep (e.g. the Dex1 hand server).
++        if not os.path.isdir("/proc"):
++            import subprocess
++            found = subprocess.run(["pgrep", "-P", str(os.getpid())], capture_output=True, text=True, timeout=1).stdout
++            for pid in found.split():
++                try:
++                    os.kill(int(pid), signal.SIGKILL)
++                except BaseException:
++                    pass
++    except BaseException:
++        pass
 +    os._exit(1)
 +
 +
  G1_29_Num_Motors = 35
  G1_23_Num_Motors = 35
  H1_2_Num_Motors = 35
-@@ -32,7 +96,8 @@ R1_A7_Num_Motors = 35
+@@ -32,7 +108,8 @@ R1_A7_Num_Motors = 35
  class MotorState:
      def __init__(self):
          self.q = None
@@ -93,7 +100,7 @@ index d7d074f..793f039 100644
  
  class G1_29_LowState:
      def __init__(self):
-@@ -91,7 +156,10 @@ class G1_29_ArmController:
+@@ -91,7 +168,10 @@ class G1_29_ArmController:
          self.kd_wrist = 1.5
  
          self.all_motor_q = None
@@ -105,7 +112,7 @@ index d7d074f..793f039 100644
          self.control_dt = 1.0 / 250.0
  
          if self.motion_mode:
-@@ -158,10 +226,13 @@ class G1_29_ArmController:
+@@ -158,10 +238,13 @@ class G1_29_ArmController:
                  lowstate = G1_29_LowState()
                  for id in range(G1_29_Num_Motors):
                      lowstate.motor_state[id].q  = msg.motor_state[id].q
@@ -120,7 +127,7 @@ index d7d074f..793f039 100644
              time.sleep(0.002)
  
      def clip_arm_q_target(self, target_q, velocity_limit):
-@@ -192,7 +263,16 @@ class G1_29_ArmController:
+@@ -192,7 +275,16 @@ class G1_29_ArmController:
                  self.msg.motor_cmd[id].dq = 0
                  self.msg.motor_cmd[id].tau = arm_tauff_target[idx]   
  
@@ -138,7 +145,7 @@ index d7d074f..793f039 100644
              self.lowcmd_publisher.Write(self.msg)
  
              current_time = time.time()
-@@ -222,8 +302,12 @@ class G1_29_ArmController:
+@@ -222,8 +314,12 @@ class G1_29_ArmController:
          '''Return current state q of the left and right arm motors.'''
          return np.array([self.lowstate_buffer.GetData().motor_state[id].q for id in G1_29_JointArmIndex])
      
@@ -152,7 +159,7 @@ index d7d074f..793f039 100644
          return np.array([self.lowstate_buffer.GetData().motor_state[id].dq for id in G1_29_JointArmIndex])
      
      def ctrl_dual_arm_go_home(self):
-@@ -244,8 +328,16 @@ class G1_29_ArmController:
+@@ -244,8 +340,16 @@ class G1_29_ArmController:
                          time.sleep(0.02)
                  logger_mp.info("[G1_29_ArmController] both arms have reached the home position.")
                  break
@@ -170,7 +177,7 @@ index d7d074f..793f039 100644
  
      def set_arm_velocity_limit(self, velocity_limit = 30.0):
          '''Set the arm joint velocity limit in radians per second.'''
-@@ -393,7 +485,10 @@ class G1_29_Arm_Internal_Dex1_Controller:
+@@ -393,7 +497,10 @@ class G1_29_Arm_Internal_Dex1_Controller:
          self.kd_wrist = 1.5
  
          self.all_motor_q = None
@@ -182,7 +189,7 @@ index d7d074f..793f039 100644
          self.control_dt = 1.0 / 250.0
          self.running = True
          self.ctrl_lock = threading.Lock()
-@@ -455,7 +550,16 @@ class G1_29_Arm_Internal_Dex1_Controller:
+@@ -455,7 +562,16 @@ class G1_29_Arm_Internal_Dex1_Controller:
  
              self._update_internal_dex1_motor_commands()
  
@@ -200,7 +207,7 @@ index d7d074f..793f039 100644
              self.lowcmd_publisher.Write(self.msg)
  
              sleep_time = max(0, self.control_dt - (time.time() - start_time))
-@@ -472,6 +576,8 @@ class G1_29_Arm_Internal_Dex1_Controller:
+@@ -472,6 +588,8 @@ class G1_29_Arm_Internal_Dex1_Controller:
                  self.lowstate_buffer.SetData(lowstate)
                  self.mode_machine = msg.mode_machine
                  self.lowstate_sub_ready = True
@@ -209,7 +216,7 @@ index d7d074f..793f039 100644
              time.sleep(0.002)
  
      def _configure_motor_commands(self):
-@@ -631,6 +737,12 @@ class G1_29_Arm_Internal_Dex1_Controller:
+@@ -631,6 +749,12 @@ class G1_29_Arm_Internal_Dex1_Controller:
                  break
              current_attempts += 1
              time.sleep(0.05)
@@ -222,7 +229,7 @@ index d7d074f..793f039 100644
  
      def set_arm_velocity_limit(self, velocity_limit = 30.0):
          '''Set the arm joint velocity limit in radians per second.'''
-@@ -683,7 +795,10 @@ class G1_23_ArmController:
+@@ -683,7 +807,10 @@ class G1_23_ArmController:
          self.kd_wrist = 1.5
  
          self.all_motor_q = None
@@ -234,7 +241,7 @@ index d7d074f..793f039 100644
          self.control_dt = 1.0 / 250.0
  
          
-@@ -755,6 +870,8 @@ class G1_23_ArmController:
+@@ -755,6 +882,8 @@ class G1_23_ArmController:
                  self.lowstate_buffer.SetData(lowstate)
                  self.mode_machine = msg.mode_machine
                  self.lowstate_sub_ready = True
@@ -243,7 +250,7 @@ index d7d074f..793f039 100644
              time.sleep(0.002)
  
      def clip_arm_q_target(self, target_q, velocity_limit):
-@@ -785,7 +902,16 @@ class G1_23_ArmController:
+@@ -785,7 +914,16 @@ class G1_23_ArmController:
                  self.msg.motor_cmd[id].dq = 0
                  self.msg.motor_cmd[id].tau = arm_tauff_target[idx]      
  
@@ -262,7 +269,7 @@ index d7d074f..793f039 100644
  
              current_time = time.time()
 diff --git a/teleop/teleop_hand_and_arm.py b/teleop/teleop_hand_and_arm.py
-index b33ac81..36fd62c 100644
+index b33ac81..cc387d3 100644
 --- a/teleop/teleop_hand_and_arm.py
 +++ b/teleop/teleop_hand_and_arm.py
 @@ -6,8 +6,12 @@ import logging_mp
@@ -558,7 +565,7 @@ index b33ac81..36fd62c 100644
          except Exception as e:
              logger_mp.error(f"Failed to ctrl_dual_arm_go_home: {e}")
 diff --git a/teleop/utils/episode_writer.py b/teleop/utils/episode_writer.py
-index 2ca4dd1..afe2809 100644
+index 2ca4dd1..91ecc97 100644
 --- a/teleop/utils/episode_writer.py
 +++ b/teleop/utils/episode_writer.py
 @@ -132,6 +132,8 @@ class EpisodeWriter():
@@ -570,58 +577,6 @@ index 2ca4dd1..afe2809 100644
              'colors': colors,
              'depths': depths,
              'states': states,
-diff --git a/teleop/utils/motion_switcher.py b/teleop/utils/motion_switcher.py
-index 48ad835..bb2d4b3 100644
---- a/teleop/utils/motion_switcher.py
-+++ b/teleop/utils/motion_switcher.py
-@@ -9,16 +9,43 @@ import time
- class MotionSwitcher:
-     def __init__(self):
-         self.msc = MotionSwitcherClient()
--        self.msc.SetTimeout(1.0)
-+        # PATCH(motion-switcher-retry): originally 1.0. The CheckMode RPC fails
-+        # sporadically, so allow some margin.
-+        self.msc.SetTimeout(5.0)
-         self.msc.Init()
- 
-+    def _check_mode_retry(self, attempts=6):
-+        # PATCH(motion-switcher-retry): CheckMode fails sporadically with "send request error".
-+        # Do not give up after one try; retry a few times. If it cannot be determined, (None, None).
-+        last = (None, None)
-+        for _ in range(attempts):
-+            try:
-+                status, result = self.msc.CheckMode()
-+                if status == 0 and result is not None:
-+                    return status, result
-+                last = (status, result)
-+            except Exception:
-+                pass
-+            time.sleep(0.6)
-+        return last
-+
-     def Enter_Debug_Mode(self):
-+        # PATCH(motion-switcher-retry): originally CheckMode was called bare and any exception
-+        # returned (None, None). The caller shows status != 0 as "Failed", so
-+        # it looked like a failure even when the state could be released. Add retries and a deadline.
-         try:
--            status, result = self.msc.CheckMode()
--            while result['name']:
-+            status, result = self._check_mode_retry()
-+            if result is None:
-+                return None, None
-+            deadline = time.time() + 20.0
-+            while result.get('name'):
-                 self.msc.ReleaseMode()
--                status, result = self.msc.CheckMode()
-                 time.sleep(1)
-+                status, result = self._check_mode_retry()
-+                if result is None:
-+                    return None, None
-+                if time.time() > deadline:
-+                    break
-             return status, result
-         except Exception as e:
-             return None, None
 diff --git a/teleop/utils/ipc.py b/teleop/utils/ipc.py
 index 1c35494..6e92d01 100644
 --- a/teleop/utils/ipc.py
@@ -674,3 +629,55 @@ index 1c35494..6e92d01 100644
          logger_mp.info("[IPC_Client] Connected to Data at ipc://@xr_teleoperate_data.ipc")
  
      def _make_reqid(self) -> str:
+diff --git a/teleop/utils/motion_switcher.py b/teleop/utils/motion_switcher.py
+index 48ad835..90a015c 100644
+--- a/teleop/utils/motion_switcher.py
++++ b/teleop/utils/motion_switcher.py
+@@ -9,16 +9,43 @@ import time
+ class MotionSwitcher:
+     def __init__(self):
+         self.msc = MotionSwitcherClient()
+-        self.msc.SetTimeout(1.0)
++        # PATCH(motion-switcher-retry): originally 1.0. The CheckMode RPC fails
++        # sporadically, so allow some margin.
++        self.msc.SetTimeout(5.0)
+         self.msc.Init()
+ 
++    def _check_mode_retry(self, attempts=6):
++        # PATCH(motion-switcher-retry): CheckMode fails sporadically with "send request error".
++        # Do not give up after one try; retry a few times. If it cannot be determined, (None, None).
++        last = (None, None)
++        for _ in range(attempts):
++            try:
++                status, result = self.msc.CheckMode()
++                if status == 0 and result is not None:
++                    return status, result
++                last = (status, result)
++            except Exception:
++                pass
++            time.sleep(0.6)
++        return last
++
+     def Enter_Debug_Mode(self):
++        # PATCH(motion-switcher-retry): originally CheckMode was called bare and any exception
++        # returned (None, None). The caller shows status != 0 as "Failed", so
++        # it looked like a failure even when the state could be released. Add retries and a deadline.
+         try:
+-            status, result = self.msc.CheckMode()
+-            while result['name']:
++            status, result = self._check_mode_retry()
++            if result is None:
++                return None, None
++            deadline = time.time() + 20.0
++            while result.get('name'):
+                 self.msc.ReleaseMode()
+-                status, result = self.msc.CheckMode()
+                 time.sleep(1)
++                status, result = self._check_mode_retry()
++                if result is None:
++                    return None, None
++                if time.time() > deadline:
++                    break
+             return status, result
+         except Exception as e:
+             return None, None

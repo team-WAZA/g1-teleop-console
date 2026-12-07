@@ -96,7 +96,7 @@ micromamba create -n tv python=3.10 pinocchio=3.1.0 numpy=1.26.4 "nlopt=2.7.1" -
 Then continue with the same `pip` steps as above. Use `--network-interface lo0` (macOS names the loopback `lo0`). The scripts also use
 `/tmp/` socket files instead of Linux abstract sockets (`ipc://@...`) on macOS, and the xr_teleoperate patch makes upstream's `teleop/utils/ipc.py` do the same,
 so the arm teleop's `--ipc` / `teleop_cmd.py` / the launcher agree on both OSes. On macOS the ZMQ IPC (hand and arm) was exercised with a real
-server/client round trip on 2026-12-07; the robot side (DDS, arm control) was not run there: **[unverified]**.
+server/client round trip on 2026-12-07; the robot side was checked only against a fake robot (section 6), not a real G1: **[unverified]** on hardware.
 
 ## 2. HTTPS certificate (needed for the Quest)
 
@@ -189,7 +189,18 @@ $G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/g1tc_teleop.py --network-interf
 
 `--check-only` [code] applies the in-process replacements and exits before touching the robot; it prints lines starting
 with `check-only:`. It printed two `check-only:` lines and exited 0 with `--network-interface lo` on a PC without a robot
-(Ubuntu 24.04, conda Python 3.10, 2026-12-07). To rehearse the Quest page without any motion, see operation.md section E
+(Ubuntu 24.04, conda Python 3.10, 2026-12-07). 
+**Fake-robot check** (no robot; DDS on the loopback; `--iface lo` on Linux, `lo0` on macOS):
+
+```bash
+$G1TC_PY ~/g1-teleop-console/repo/scripts/teleop/arm_dds_check.py --iface lo --xr-dir ~/g1-teleop-console/xr_teleoperate
+```
+
+It starts `mock_robot.py` (publishes `rt/lowstate`, listens to `rt/lowcmd`) and runs the patched `G1_29_ArmController` against it:
+the controller must send `rt/lowcmd` at about 250 Hz with a valid CRC and move the arm to a small target; when the fake `rt/lowstate`
+stops, the controller must exit with code 1 (state watchdog) and kill its child process. Expect `8/8 passed`.
+This ran on Ubuntu 24.04 and on macOS arm64 on 2026-12-07. The fake robot is not a model of the real one (no latency, noise or MotionSwitcher),
+so it shows the wiring and the stop logic, not behaviour on hardware. To rehearse the Quest page without any motion, see operation.md section E
 (`quest_gripper.py --fake-hand`; it served HTTPS on 8012 and answered 200 there).
 
 ## 7. Start the reception page
