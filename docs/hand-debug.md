@@ -5,12 +5,13 @@
 and open / close it from a browser page.
 
 > **日本語の要約:** `packages/dex1-rs485` は、拡張ボックスの USB シリアルに直接つなぐ Python 製の Dex1-1 ツール(Mac / Linux のノート PC 用。Unitree SDK・DDS・テレオペは不要)。
-> ハッカソンでの使い方: ① `dex1 probe --transport box --no-log`(読むだけ)で応答を確認 → ② **`dex1 gui --transport box --skip-preflight`** でブラウザのページを開き、Connect → Open / Close / 角度 + Go。止めるのは STOP か `Esc`。
-> **`--skip-preflight` を必ず付ける。** 付けないと「Run preflight」が必要になり、ハンドが自分で閉じて止まった位置をソフト上の 0 にする(ゼロ点合わせにあたる)。運営の指示は「ゼロ点キャリブレーションはしない。角度がおかしければスタッフを呼ぶ」。`--skip-preflight` を付けるとこの 2 つのボタン(Run preflight / Auto zero)はページから消える。`dex1 preflight` と `dex1 console` も同じ理由で使わない。
-> 角度は 0.05〜5.2 rad の中で使う(運営が 12/18 に C++ サーバーで確認した範囲)。**`--skip-preflight` の経路はモックでのみ確認、実機では未確認。** 角度や MError がおかしければ STOP を押してスタッフを呼ぶ。
-> G1 の PC2 で動かすのは運営が用意した C++ サーバー([scripts/teleop/dex1_server](../scripts/teleop/dex1_server/README.md))。このツールは PC2 用ではない(インストールにインターネットが要る)。
+> 通常の流れ: `dex1 probe --transport box --no-log`(読むだけ)→ `dex1 gui --transport box` でページを開き、Connect →「Run preflight」(ハンドが自分でゆっくり閉じ、止まった位置をソフト上の 0 にする較正)→ Open / Close / 角度 + Go。止めるのは STOP か `Esc`。
+> `--skip-preflight` を付けると較正をせずに動かせる(角度はハンド自身の値のまま。ページから Run preflight / Auto zero が消える)。**この経路はモック(模擬ハンド)でのみ確認、実機では未確認。**
+> テレオペで使うのは C++ サーバー([scripts/teleop/dex1_server](../scripts/teleop/dex1_server/README.md))で、このツールとは別経路。2026-12-19 のハッカソンでの使い方は [hackathon.md](hackathon.md)。
 
-## Quick start for hackathon participants
+For the 2026-12-19 hackathon, see [hackathon.md](hackathon.md).
+
+## Quick start
 
 **1. Install** (laptop with internet; Python 3.11 or newer; `<repo>` is this repository, `<venv>` any directory outside it):
 
@@ -46,39 +47,27 @@ One hand prints `id=7 OK  q=0.098 rad  temp 33/29 C  24.0 V  MError 0x0  crc A`.
 **4. Move the hand** from the browser page:
 
 ```sh
-<venv>/bin/dex1 gui --transport box --skip-preflight
+<venv>/bin/dex1 gui --transport box
 ```
 
 The page opens at `http://127.0.0.1:8765/`. Then:
 
 1. Choose **Hand 1, Hand 2 or Both**, check the port of each hand, press **Connect**.
-2. Press **Open** or **Close**, or set an **angle** and press **Go**. Keep the angle within **0.05 to 5.2 rad**.
-3. **STOP** (the red button) or `Esc` brakes at once.
+2. Press **Run preflight**. This is the calibration: the hand closes by itself, slowly, and the tool takes that point as 0
+   (see "The preflight, and `--skip-preflight`"). Moves are locked until it passes.
+3. Press **Open** or **Close**, or set an **angle** and press **Go**.
+4. **STOP** (the red button) or `Esc` brakes at once.
 
-Keep fingers clear of the hand and keep a hand on the power.
+Keep fingers clear of the hand. One program per port: stop the hand server and teleop before using this tool on the same box,
+and close this tool before starting them.
 
-**Rules:**
-
-- **Always start the GUI with `--skip-preflight`.** With it, the page has no "Run preflight" and no "Auto zero" button. Without it,
-  moves stay locked until you run the preflight, and the preflight **closes the hand by itself and sets a software zero**. The
-  organizers say: **no zero-point calibration on the Dex1-1.**
-- **Do not use `dex1 preflight` or `dex1 console`.** Both run that same closing / zeroing step.
-- **If an angle looks wrong** (for example `q` outside about 0 to 5.2 rad, or the page refuses to move because the hand reports an
-  angle out of range), or MError is not `0x0`: **press STOP and call staff.** Do not try to fix it with this tool.
-- One program per port: stop the hand server and teleop before using this tool on the same box, and close this tool before
-  starting them. Ask staff before replugging the box's USB cable from the robot to your laptop.
-
-**What is and is not verified:** the `--skip-preflight` path was checked **only against a simulated hand** (tests, and the page
-in a browser), **not on a real hand**. The organizers checked both hands on 12/18 over 0.05 to 5.2 rad **with the C++ server, not
-with this tool**. The real-hand moves recorded for this tool (2026-11-20, on a Mac) were all made after a preflight. Start with
-a small move (for example Go to 1.0 rad) before a full Open.
+To move without the calibration, start the page with `--skip-preflight` instead; read the section below first.
 
 ## Limits and speeds (read from the code, defaults)
 
 | Item | Value |
 |---|---|
 | Angle the tool accepts | **-0.2 to 5.2 rad**; a target outside is refused before anything is sent |
-| **Recommended at the hackathon** | **0.05 to 5.2 rad**, the range the organizers checked. The tool does not enforce 0.05: do not type less |
 | Open / Close buttons | Open goes to **5.1 rad**, Close to **0.1 rad** (both inside the recommended range) |
 | GUI speed | slider, **default 1.0 rad/s peak**, 0.1 to 1.5; a full Open from closed takes about 8 s at the default |
 | Top speed | **1.5 rad/s peak** (cosine ramp); a faster request is refused, and no move is shorter than 1.0 s |
@@ -87,29 +76,36 @@ a small move (for example Go to 1.0 rad) before a full Open.
 | Start check | a move is refused if the hand reports an angle outside -0.7 to 5.7 rad |
 | Automatic brake | tracking error above 0.6 rad, above 60 C, a motor error, or 3 missed replies in a row. Every move ends with a brake |
 
-With `--skip-preflight` no zero offset is set, so every angle is the hand's own angle. These limits are the package's
+Angles are measured from the zero the preflight sets, or are the hand's own when the preflight is skipped. These limits are the package's
 defaults ([examples/dex1.toml](../packages/dex1-rs485/examples/dex1.toml), [safety.md](../packages/dex1-rs485/docs/safety.md)); this
 repository changed none of them. For comparison, the C++ server clamps commands to 0.05 to 5.2 rad and limits speed to 2.0 rad/s.
 
-## What `--skip-preflight` changes, and what the preflight does
+## The preflight, and `--skip-preflight`
 
-Without the flag, the GUI's "Run preflight" (and `dex1 preflight`, and the start of `dex1 console`) does this
-(`preflight.py`, `calibrate.py`):
+The preflight is the normal, safe flow. The GUI's "Run preflight" (and `dex1 preflight`, and the start of `dex1 console`) does
+this (`preflight.py`, `calibrate.py`):
 
 1. Environment check, 10 zero-gain frames (link), and a state check (MError 0, temperature ≤ 50 C, 22 to 26 V). No motion so far.
 2. **Auto zero: the hand closes by itself**, slowly (0.4 rad/s, reduced gain), until the position stops changing, and the tool
    **calls that point 0**. It then asks you whether the hand closed fully.
 3. A test move to 0.5 rad and back to 0.1 rad.
 
-The zero is a software offset kept in the tool for the session; it is **not written to the hand**. It still drives the finger
-against its closed stop to find a zero, which is what the organizers asked participants not to do.
+The zero is a software offset kept in the tool for the session; it is **not written to the hand**. Finding it does drive the
+finger against its closed stop.
 
-With `--skip-preflight`:
+`dex1 gui --transport box --skip-preflight` is an option that skips this calibration:
 
-- Open / Close / Go are unlocked as soon as the hand is connected. No zero is set; angles are the hand's own.
+- Open / Close / Go are unlocked as soon as the hand is connected. No zero is set, so **every angle is the hand's own angle**.
+  The limits in the table above then apply to that angle.
 - The page **hides and disables "Run preflight" and "Auto zero"** and shows a note instead. This is a change to the page only:
-  the driver, the frames sent, the limits and the behaviour without the flag are the same as before.
+  the driver, the frames sent, the limits and the behaviour without the flag are the same.
 - Connect sends only zero-gain (idle) frames; Disconnect sends brake frames.
+- `dex1 move` and `dex1 cycle` also move without a preflight.
+
+**Not verified on a real hand:** the `--skip-preflight` path was checked only against the simulated hand (tests, and the page
+in a browser). The real-hand moves recorded for this tool (2026-11-20, on a Mac) were all made after a preflight. Without the
+calibration nothing checks that the hand's own angle matches its mechanics: if `q` looks wrong (for example far outside 0 to
+5.2 rad with the hand closed or open), stop and do not move it. Start with a small move (for example Go to 1.0 rad).
 
 ## Two hands and port names
 
@@ -141,11 +137,9 @@ On macOS, which `usbmodem` is CH1 is not verified; plug one hand at a time if yo
   sends it through `pyusb` (installed by `[box]` on macOS) and `libusb`. Why: [box.md, "macOS: why pyusb"](../packages/dex1-rs485/docs/box.md#macos-why-pyusb).
 - **Linux:** you need permission for the serial port (udev rule or `sudo`). The measurements were made with WCH's `ch343`
   driver (ports `/dev/ttyCH343USB*`, or the udev names `/dev/rcom_ch1` / `rcom_ch2`). With the generic `cdc_acm` driver the same
-  box once stopped accepting data after about 1.3 KB, so swap the driver first, as the organizers describe for PC2. This
-  repository does not ship the driver.
-- **Not for the G1's PC2.** The install downloads packages, and PC2 (192.168.123.164) is offline. An offline install was not
-  tried, so none is described. On PC2 use the C++ server the organizers put in `~/hht3_dex1` (after the `ch343` driver swap the
-  ports are `/dev/ttyCH343USB0` / `1`).
+  box once stopped accepting data after about 1.3 KB, so install WCH's driver first. This repository does not ship the driver.
+- **Not for an offline robot PC** such as the G1's PC2. The install downloads packages; an offline install was not tried, so
+  none is described. On the robot PC use the C++ server.
 
 ## Which tool when
 
