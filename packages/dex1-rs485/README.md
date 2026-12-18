@@ -75,7 +75,7 @@ grouped by job, colour-coded, filterable, and can be saved to a text file. It ne
 
 The GUI listens on `127.0.0.1` only (there is no option for other addresses), checks the Host header, and requires a
 per-run token on every command, so a web page you happen to have open cannot move the hand. The buttons that move the hand stay
-disabled until the preflight has passed (`--skip-preflight` lifts that). `Esc` or the red button stops a move and brakes.
+disabled until the preflight has passed (`--skip-preflight` lifts that, and hides the preflight and auto zero buttons so nothing sets a zero). `Esc` or the red button stops a move and brakes.
 Try it without hardware: `dex1 gui --transport mock`.
 
 Logs are JSONL in `~/.local/share/dex1-rs485/logs` (change with `--log-dir`, disable with `--no-log`).

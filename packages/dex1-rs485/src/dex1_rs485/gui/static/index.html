@@ -41,6 +41,7 @@ main { display: flex; flex-direction: column; gap: 16px; padding: 16px 24px 24px
 .work .logcard { flex: 999 1 480px; min-width: 0; align-self: stretch; }
 details.pfsteps summary { cursor: pointer; font-size: 13px; color: var(--muted); padding: 8px 0 0; }
 .sub { margin-top: 14px; }
+.pf-only[hidden], #skipNote[hidden] { display: none; }  /* --skip-preflight hides the preflight and auto zero controls */
 @media (max-width: 960px) { .work .col { flex-basis: 100%; } }
 @media (max-width: 720px) {
   main { padding: 12px 16px 24px; gap: 12px; }
@@ -207,22 +208,23 @@ body.multi #log .ln { grid-template-columns: 92px 26px 84px 1fr; }
     <section class="card">
       <h2><span class="num">2</span><span data-i="setup"></span></h2>
       <div class="row">
-        <button id="preflight" data-i="runPreflight"></button>
+        <button id="preflight" class="pf-only" data-i="runPreflight"></button>
         <span class="badge" id="pfBadge"></span>
       </div>
-      <div class="meta" data-i="pfHint"></div>
-      <details class="pfsteps" id="pfDetails" open>
+      <div class="meta" id="skipNote" data-i="skipNote" hidden></div>
+      <div class="meta pf-only" data-i="pfHint"></div>
+      <details class="pfsteps pf-only" id="pfDetails" open>
         <summary data-i="pfSteps"></summary>
         <ol class="steps">
           <li data-i="pf1" data-html></li><li data-i="pf2" data-html></li><li data-i="pf3" data-html></li>
           <li data-i="pf4" data-html></li><li data-i="pf5" data-html></li>
         </ol>
       </details>
-      <div class="row sub">
+      <div class="row sub pf-only">
         <button id="zero" data-i="autoZero"></button>
         <span class="badge" id="zeroBadge"></span>
       </div>
-      <div class="meta" data-i="zeroHint"></div>
+      <div class="meta pf-only" data-i="zeroHint"></div>
       <div class="meta" id="meta"></div>
       <div class="lock" id="setupLock"></div>
     </section>
@@ -294,6 +296,7 @@ const DICT = {
     steps: "control steps", follow: "follow", copy: "Copy", clear: "Clear",
     disconnected: "Disconnected", connected: "Connected", busy: "Working: ", lost: "Server stopped",
     pfNone: "not run", pfOk: "passed", pfNg: "failed", skipped: "skipped (--skip-preflight)",
+    skipNote: "Started with --skip-preflight: the preflight and auto zero are switched off on this page, so nothing closes the hand to set a zero. Angles are the hand's own. If an angle looks wrong, press STOP and ask staff.",
     yes: "Yes", no: "No", ok: "OK", noReply: "NO REPLY", transport: "transport", log_: "log",
     motorId: "Motor ID", closedEnd: "closed", openEnd: "open", strength: "Strength [% of default gain]", soft: "soft", full: "full",
     onRelease: "move on release", autoZero: "Auto zero",
@@ -336,6 +339,7 @@ const DICT = {
     steps: "制御ステップ", follow: "追従", copy: "コピー", clear: "消去",
     disconnected: "未接続", connected: "接続中", busy: "実行中: ", lost: "サーバーが止まった",
     pfNone: "未実施", pfOk: "合格", pfNg: "不合格", skipped: "省略（--skip-preflight）",
+    skipNote: "--skip-preflight で起動中: このページではプリフライトと自動ゼロ合わせを無効にしている（ハンドを閉じてゼロを取り直す動作はしない）。角度はハンド自身の値。角度がおかしければ STOP を押してスタッフを呼ぶ。",
     yes: "はい", no: "いいえ", ok: "OK", noReply: "返信なし", transport: "通信", log_: "ログ",
     motorId: "モーター ID", closedEnd: "閉", openEnd: "開", strength: "強さ［標準ゲインの %］", soft: "弱", full: "標準",
     onRelease: "離したら動く", autoZero: "自動ゼロ合わせ",
@@ -617,8 +621,11 @@ function render() {
   $("pillText").textContent = busyName ? I18N.busy + (I18N["job_" + busyName] || busyName) : up === total ? I18N.connected : up ? `${up}/${total} ${I18N.connected}` : I18N.disconnected;
   $("connect").disabled = all((s) => s.connected) || !idle || !portsOk;
   $("disconnect").disabled = !some((s) => s.connected) || !idle;
-  $("preflight").disabled = !all((s) => s.connected) || !idle;
-  $("zero").disabled = !all((s) => s.connected) || !idle;
+  const skip = HANDS.some((h) => stateOf(h).skip_preflight) || !!first.skip_preflight;  // --skip-preflight: no button that closes the hand to set a zero
+  document.querySelectorAll(".pf-only").forEach((el) => { el.hidden = skip; });
+  $("skipNote").hidden = !skip;
+  $("preflight").disabled = skip || !all((s) => s.connected) || !idle;
+  $("zero").disabled = skip || !all((s) => s.connected) || !idle;
   $("motorId").disabled = all((s) => s.connected) || !idle;
   for (const id of ["open", "close", "go"]) $(id).disabled = !all((s) => s.connected) || !idle || !all(pfPassed);
   $("stop").disabled = !some((s) => s.connected) && !HANDS.some((h) => stateOf(h).connected) && idle;
@@ -729,12 +736,12 @@ $("connect").onclick = () => {
 $("refreshPorts").onclick = () => refreshPorts();
 $("handFilter").onchange = (ev) => { logEl.dataset.only = ev.target.value; };
 $("disconnect").onclick = () => act("disconnect");
-$("preflight").onclick = () => act("preflight");
+$("preflight").onclick = () => { if (!$("preflight").disabled) act("preflight"); };
 const moveBody = (extra = {}) => ({ speed: numberOrNull("speedRange"), strength: numberOrNull("strengthRange"), ...extra });
 $("open").onclick = () => act("open", moveBody());
 $("close").onclick = () => act("close", moveBody());
 $("go").onclick = () => act("go", moveBody({ to: numberOrNull("angle") }));
-$("zero").onclick = () => act("zero");
+$("zero").onclick = () => { if (!$("zero").disabled) act("zero"); };
 $("angleRange").oninput = (ev) => { $("angle").value = ev.target.value; };
 $("angleRange").onchange = () => { if ($("onRelease").checked && !$("go").disabled) $("go").click(); };
 $("angle").oninput = (ev) => { if (ev.target.value !== "") $("angleRange").value = ev.target.value; };

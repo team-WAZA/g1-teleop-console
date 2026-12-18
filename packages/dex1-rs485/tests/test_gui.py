@@ -64,6 +64,42 @@ def test_page_embeds_the_token_and_language(gui):
     assert gui.token in body and "__TOKEN__" not in body and "__LANG__" not in body
 
 
+
+@pytest.fixture
+def gui_skip(tmp_path):
+    """The GUI as `dex1 gui --skip-preflight` starts it."""
+    cfg = replace(Config(), transport=TransportConfig(kind="mock"), log_dir=str(tmp_path))
+    bus = EventBus()
+    session = HandSession(cfg, bus, skip_preflight=True, pacer_factory=NoPacer)
+    server = GuiServer(0, session, bus)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.closing.set()
+    session.close()
+    server.shutdown()
+    server.server_close()
+
+
+def test_skip_preflight_moves_without_a_zero_and_the_page_can_hide_the_setup_buttons(gui_skip):
+    page = urllib.request.urlopen(gui_skip.url).read().decode()
+    # the page hides every .pf-only element (preflight button, its steps, the auto zero row) when the state says skip_preflight
+    for marker in ('id="preflight" class="pf-only"', 'class="row sub pf-only"', 'id="skipNote"', '.pf-only[hidden]',
+                   'querySelectorAll(".pf-only")', '$("preflight").disabled = skip ||', '$("zero").disabled = skip ||'):
+        assert marker in page, marker
+    assert call(gui_skip, "connect")[0] == 202
+    wait_idle(gui_skip)
+    assert gui_skip.session.state()["skip_preflight"] is True
+    assert call(gui_skip, "open")[0] == 202  # no preflight was run
+    wait_idle(gui_skip)
+    state = gui_skip.session.state()
+    assert state["preflight_ok"] is None and state["zero_rad"] == 0.0  # nothing set a zero
+    assert state["telemetry"]["q"] > 4.5
+
+
+def test_without_skip_preflight_the_state_says_so(gui):
+    assert gui.session.state()["skip_preflight"] is False
+
+
 @pytest.mark.parametrize("kwargs", [{"token": False}, {"host": "evil.example"}, {"origin": "http://evil.example"}])
 def test_requests_without_token_or_from_elsewhere_are_refused(gui, kwargs):
     status, _ = call(gui, "connect", **kwargs)

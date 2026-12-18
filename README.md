@@ -35,7 +35,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 - [docs/setup.md](docs/setup.md): from a fresh PC to a running launcher (install, certificate, patches, IK cache, hand server, USB, checks)
 - [docs/operation.md](docs/operation.md): standing start, hanging start, walking, stopping, emergencies, terminology
 - [docs/troubleshooting.md](docs/troubleshooting.md): messages and what they mean
-- [docs/hand-debug.md](docs/hand-debug.md): check a Dex1-1 hand from a laptop without teleop (`packages/dex1-rs485`); **hackathon participants: read its first section**
+- [docs/hand-debug.md](docs/hand-debug.md): read and move a Dex1-1 hand from a laptop without teleop (`packages/dex1-rs485`); **hackathon participants: start with its quick start**
 
 ## What is here
 
@@ -75,28 +75,34 @@ Then read [docs/operation.md](docs/operation.md).
 
 ## Hand debug tool, no teleop needed
 
-`packages/dex1-rs485` reads (and can move) a Dex1-1 hand from a **laptop, macOS or Linux**, straight over the expansion box's USB serial
+`packages/dex1-rs485` reads and moves a Dex1-1 hand from a **laptop, macOS or Linux**, straight over the expansion box's USB serial
 ports: Python only, no Unitree SDK, no DDS, no robot PC. It is a different path from `scripts/teleop/dex1_server/`, the Linux-only C++ server
 that teleop uses over DDS; for teleop and for the G1's PC2, use that server. Full guide: **[docs/hand-debug.md](docs/hand-debug.md)**.
 
-> **日本語の要約:** Dex1-1 をノート PC(Mac / Linux)から直接点検する Python ツール。テレオペ用の C++ サーバー(`scripts/teleop/dex1_server/`)とは別経路。
-> まず `dex1 probe --transport box`(読むだけ)。**ハッカソンでは GUI の「Run preflight」「Auto zero」を押さない**(ハンドが自分で閉じてゼロ点を取り直す。運営の指示: ゼロ点キャリブレーションはしない、角度がおかしければスタッフを呼ぶ)。
+> **日本語の要約:** Dex1-1 をノート PC(Mac / Linux)から直接読む・動かす Python ツール。テレオペ用の C++ サーバー(`scripts/teleop/dex1_server/`)とは別経路。
+> まず `dex1 probe --transport box --no-log`(読むだけ)、次に **`dex1 gui --transport box --skip-preflight`** で Connect → Open / Close / 角度 + Go(STOP か `Esc` で停止)。
+> **`--skip-preflight` を必ず付ける**(付けないと、ハンドが自分で閉じてゼロを取り直す「Run preflight」が必要になる。運営の指示: ゼロ点キャリブレーションはしない)。`dex1 preflight` / `dex1 console` は使わない。
+> 角度は 0.05〜5.2 rad の中で。実機ではこの経路は未確認(モックのみ)。角度がおかしければ STOP を押してスタッフを呼ぶ。
 
 ```sh
+brew install libusb                                              # macOS only. Linux: WCH's ch343 driver for the box instead (see the guide)
 uv venv --python 3.12 <venv>                                     # Python 3.11+; keep the environment outside the repository
-uv pip install -p <venv> -e "packages/dex1-rs485[box]"           # needs internet; macOS also: brew install libusb
+uv pip install -p <venv> -e "packages/dex1-rs485[box]"           # needs internet
 <venv>/bin/dex1 selftest                                         # no hardware: frame check
 <venv>/bin/dex1 probe --transport mock --no-log                  # no hardware: a simulated hand
 <venv>/bin/dex1 probe --transport box --no-log                   # real box: read-only, moves nothing
-<venv>/bin/dex1 gui --transport box                              # browser GUI: Hand 1 / Hand 2 / Both
+<venv>/bin/dex1 gui --transport box --skip-preflight             # browser page: Connect, then Open / Close / angle + Go; STOP or Esc brakes
 ```
 
+- **Always pass `--skip-preflight` at the hackathon.** The page then has no "Run preflight" and no "Auto zero" button. Without the flag, moves
+  are locked until the preflight, which closes the hand by itself and sets a software zero; the organizers ask for **no zero-point calibration**.
+  For the same reason do not use `dex1 preflight` or `dex1 console`.
+- Stay within **0.05 to 5.2 rad** (the range the organizers checked on 12/18 with the C++ server). The tool itself accepts -0.2 to 5.2 rad;
+  Open goes to 5.1 and Close to 0.1 rad; the GUI's default speed is 1.0 rad/s peak (1.5 at most).
+- If an angle or MError looks wrong: **STOP, and call staff.**
 - Both hands answer as motor id 7; the serial port tells them apart (macOS `/dev/cu.usbmodem*`, Linux `/dev/rcom_ch1|2` or `/dev/ttyCH343USB*`).
-- **The GUI's "Run preflight" closes the hand until it stops and takes that point as zero** (software only, not written to the hand), and
-  the move buttons stay locked until it has passed. The hackathon organizers ask participants **not** to run zero-point calibration:
-  use `probe` and the GUI's read-only state, and read [docs/hand-debug.md](docs/hand-debug.md) before moving anything.
-- Measured on real hands only as recorded in [packages/dex1-rs485/docs/box.md](packages/dex1-rs485/docs/box.md) (2026-11-20). In this
-  repository only the tests and the mock were run.
+- **Verified on the simulated hand only** in this repository (tests and the page in a browser). The `--skip-preflight` path has not been run
+  on a real hand; the real-hand records (2026-11-20, all after a preflight) are in [packages/dex1-rs485/docs/box.md](packages/dex1-rs485/docs/box.md).
 
 ## Environment variables
 
