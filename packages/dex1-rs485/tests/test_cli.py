@@ -45,3 +45,17 @@ def test_common_options_work_before_and_after_the_subcommand(tmp_path, capsys):
     assert run("--lang", "ja", "--transport", "mock", "--log-dir", str(tmp_path), "move", "--to", "9") == 2
     assert run("move", "--to", "9", "--lang", "ja", "--transport", "mock", "--log-dir", str(tmp_path)) == 2
     assert "範囲" in capsys.readouterr().err
+
+
+def test_console_starts_after_a_passing_preflight(tmp_path, monkeypatch, capsys):
+    """A passing preflight has PREFLIGHT_STAGES stages; the console must start after it, not report a failure."""
+    from dex1_rs485 import cli
+    from dex1_rs485.i18n import t
+    from dex1_rs485.prompter import ScriptedPrompter
+
+    io = ScriptedPrompter(["", "q"])  # Enter for the preflight's visual check, then quit the console
+    monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True, raising=False)
+    monkeypatch.setattr(cli, "TerminalPrompter", lambda: io)
+    code = run("--transport", "mock", "--log-dir", str(tmp_path), "console", "--no-log")
+    assert t("pf_start_failed") not in io.said
+    assert code == 0 and io.answers == []  # the console loop ran and read "q"
