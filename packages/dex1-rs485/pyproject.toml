@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dex1-rs485"
+version = "0.1.0"
+description = "Drive Unitree Dex1-1 grippers (M4010, 6 Mbaud RS-485) from a PC with an ESP-Prog (FT2232H) and a MAX3485 module."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+classifiers = ["Programming Language :: Python :: 3", "Topic :: System :: Hardware"]
+
+[project.optional-dependencies]
+espprog = ["pyftdi>=0.55", "pyserial>=3.5"]
+box = ["pyserial>=3.5", "pyusb>=1.2; sys_platform == 'darwin'"]
+rerun = ["rerun-sdk==0.37.1"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+dex1 = "dex1_rs485.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"dex1_rs485.gui" = ["static/*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

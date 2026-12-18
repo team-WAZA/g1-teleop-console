@@ -35,6 +35,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 - [docs/setup.md](docs/setup.md): from a fresh PC to a running launcher (install, certificate, patches, IK cache, hand server, USB, checks)
 - [docs/operation.md](docs/operation.md): standing start, hanging start, walking, stopping, emergencies, terminology
 - [docs/troubleshooting.md](docs/troubleshooting.md): messages and what they mean
+- [docs/hand-debug.md](docs/hand-debug.md): check a Dex1-1 hand from a laptop without teleop (`packages/dex1-rs485`); **hackathon participants: read its first section**
 
 ## What is here
 
@@ -50,6 +51,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 | `scripts/teleop/state_watchdog_patch.py` | Apply/revert only the state-watchdog part of the patch |
 | `scripts/teleop/patches/` | Diffs against pinned upstream commits (see NOTICE) |
 | `scripts/teleop/dex1_server/` | Modified Dex1-1 hand server (see its README) |
+| `packages/dex1-rs485/` | Standalone Dex1-1 hand debug tool (Python CLI and browser GUI over the expansion box's serial ports; macOS and Linux). Not used by teleop. See [docs/hand-debug.md](docs/hand-debug.md) |
 
 ## Setup
 
@@ -70,6 +72,31 @@ The full, ordered procedure is in **[docs/setup.md](docs/setup.md)**; follow tha
    ```
    `--iface` defaults to `eth0` and is not auto-detected.
 Then read [docs/operation.md](docs/operation.md).
+
+## Hand debug tool, no teleop needed
+
+`packages/dex1-rs485` reads (and can move) a Dex1-1 hand from a **laptop, macOS or Linux**, straight over the expansion box's USB serial
+ports: Python only, no Unitree SDK, no DDS, no robot PC. It is a different path from `scripts/teleop/dex1_server/`, the Linux-only C++ server
+that teleop uses over DDS; for teleop and for the G1's PC2, use that server. Full guide: **[docs/hand-debug.md](docs/hand-debug.md)**.
+
+> **日本語の要約:** Dex1-1 をノート PC(Mac / Linux)から直接点検する Python ツール。テレオペ用の C++ サーバー(`scripts/teleop/dex1_server/`)とは別経路。
+> まず `dex1 probe --transport box`(読むだけ)。**ハッカソンでは GUI の「Run preflight」「Auto zero」を押さない**(ハンドが自分で閉じてゼロ点を取り直す。運営の指示: ゼロ点キャリブレーションはしない、角度がおかしければスタッフを呼ぶ)。
+
+```sh
+uv venv --python 3.12 <venv>                                     # Python 3.11+; keep the environment outside the repository
+uv pip install -p <venv> -e "packages/dex1-rs485[box]"           # needs internet; macOS also: brew install libusb
+<venv>/bin/dex1 selftest                                         # no hardware: frame check
+<venv>/bin/dex1 probe --transport mock --no-log                  # no hardware: a simulated hand
+<venv>/bin/dex1 probe --transport box --no-log                   # real box: read-only, moves nothing
+<venv>/bin/dex1 gui --transport box                              # browser GUI: Hand 1 / Hand 2 / Both
+```
+
+- Both hands answer as motor id 7; the serial port tells them apart (macOS `/dev/cu.usbmodem*`, Linux `/dev/rcom_ch1|2` or `/dev/ttyCH343USB*`).
+- **The GUI's "Run preflight" closes the hand until it stops and takes that point as zero** (software only, not written to the hand), and
+  the move buttons stay locked until it has passed. The hackathon organizers ask participants **not** to run zero-point calibration:
+  use `probe` and the GUI's read-only state, and read [docs/hand-debug.md](docs/hand-debug.md) before moving anything.
+- Measured on real hands only as recorded in [packages/dex1-rs485/docs/box.md](packages/dex1-rs485/docs/box.md) (2026-11-20). In this
+  repository only the tests and the mock were run.
 
 ## Environment variables
 
@@ -119,3 +146,4 @@ python3 -I scripts/teleop/mode_check_selftest.py     # expect 11/11 passed
 
 Apache-2.0 (`LICENSE`). Upstream credits and the list of modified third-party files: `NOTICE`.
 `scripts/teleop/dex1_server/` keeps Unitree's BSD-3-Clause license for the code derived from `dex1_1_service`.
+`packages/dex1-rs485/` is Apache-2.0 and keeps its own `LICENSE` and `NOTICE` (attribution to Unitree's SDK for the frame layout).
