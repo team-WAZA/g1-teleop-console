@@ -6,7 +6,7 @@
 > **日本語の要約(2026-12-19 のハッカソン専用。終わったら消してよい):**
 > ① `dex1 probe --transport box --no-log`(読むだけ)で応答を確認 → ② **`dex1 gui --transport box --skip-preflight`** でブラウザのページを開き、Connect → Open / Close / 角度 + Go。止めるのは STOP か `Esc`。
 > **`--skip-preflight` を必ず付ける。** 付けないと「Run preflight」が必要になり、ハンドが自分で閉じて止まった位置をソフト上の 0 にする(ゼロ点合わせにあたる)。運営の指示は「ゼロ点キャリブレーションはしない。角度がおかしければスタッフを呼ぶ」。同じ理由で `dex1 preflight` と `dex1 console` は使わない。
-> 角度は 0.05〜5.2 rad の中で使う(運営が 12/18 に C++ サーバーで確認した範囲)。**`--skip-preflight` の経路はモック(模擬ハンド)でのみ確認、実機では未確認。** 角度や MError がおかしければ STOP を押してスタッフを呼ぶ。
+> 角度は 0.05〜5.2 rad の中で使う(運営が 12/18 に両ハンドを点検し、この範囲の開閉に問題なしとした。使ったソフトは書かれていない)。**`--skip-preflight` の経路はモック(模擬ハンド)でのみ確認、実機では未確認。** 角度や MError がおかしければ STOP を押してスタッフを呼ぶ。
 > このツールはノート PC 用。G1 の PC2 では運営が用意した C++ サーバー([scripts/teleop/dex1_server](../scripts/teleop/dex1_server/README.md))を使う(PC2 はオフラインで、オフラインでのインストールは未確認)。
 
 ## Quick start
@@ -56,8 +56,8 @@ Keep fingers clear of the hand. Start with a small move (for example Go to 1.0 r
   by itself and sets a software zero. With the flag the page has no "Run preflight" and no "Auto zero" button, and angles are
   the hand's own.
 - **Do not use `dex1 preflight` or `dex1 console`.** Both run that same closing / zeroing step.
-- **Stay within 0.05 to 5.2 rad.** That is the range the organizers checked on both hands on 12/18, **with the C++ server, not
-  with this tool**. The tool itself accepts -0.2 to 5.2 rad and does not enforce 0.05: do not type less. The Open and Close
+- **Stay within 0.05 to 5.2 rad.** The organizers inspected both hands on 12/18 (software used not stated) and found open / close
+  in 0.05 to 5.2 rad normal. This tool's `--skip-preflight` path itself was not run on a real hand. The tool itself accepts -0.2 to 5.2 rad and does not enforce 0.05: do not type less. The Open and Close
   buttons go to 5.1 and 0.1 rad, inside the range.
 - **If an angle looks wrong** (for example `q` outside about 0 to 5.2 rad, or the page refuses to move because the hand reports an
   angle out of range), or MError is not `0x0`: **press STOP and call staff.** Do not try to fix it with this tool.
