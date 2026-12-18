@@ -35,6 +35,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 - [docs/setup.md](docs/setup.md): from a fresh PC to a running launcher (install, certificate, patches, IK cache, hand server, USB, checks)
 - [docs/operation.md](docs/operation.md): standing start, hanging start, walking, stopping, emergencies, terminology
 - [docs/troubleshooting.md](docs/troubleshooting.md): messages and what they mean
+- [docs/hand-debug.md](docs/hand-debug.md): read and move a Dex1-1 hand from a laptop without teleop (`packages/dex1-rs485`)
 
 ## What is here
 
@@ -50,6 +51,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 | `scripts/teleop/state_watchdog_patch.py` | Apply/revert only the state-watchdog part of the patch |
 | `scripts/teleop/patches/` | Diffs against pinned upstream commits (see NOTICE) |
 | `scripts/teleop/dex1_server/` | Modified Dex1-1 hand server (see its README) |
+| `packages/dex1-rs485/` | Standalone Dex1-1 hand debug tool (Python CLI and browser GUI over the expansion box's serial ports; macOS and Linux). Not used by teleop. See [docs/hand-debug.md](docs/hand-debug.md) |
 
 ## Setup
 
@@ -70,6 +72,17 @@ The full, ordered procedure is in **[docs/setup.md](docs/setup.md)**; follow tha
    ```
    `--iface` defaults to `eth0` and is not auto-detected.
 Then read [docs/operation.md](docs/operation.md).
+
+## Hand debug tool, no teleop needed
+
+`packages/dex1-rs485` reads and moves a Dex1-1 hand from a **laptop, macOS or Linux**, straight over the expansion box's USB serial
+ports: Python only, no Unitree SDK, no DDS, no robot PC. It has a command line and a browser page (`dex1 probe`, `dex1 gui`).
+It is a different path from `scripts/teleop/dex1_server/`, the Linux-only C++ server that teleop uses over DDS; for teleop, use that server.
+Guide: **[docs/hand-debug.md](docs/hand-debug.md)**.
+
+> **日本語の要約:** Dex1-1 をノート PC(Mac / Linux)から直接読む・動かす Python ツール(コマンドとブラウザのページ)。テレオペ用の C++ サーバー(`scripts/teleop/dex1_server/`)とは別経路。使い方は [docs/hand-debug.md](docs/hand-debug.md)。
+
+For the 2026-12-19 hackathon, see [docs/hackathon.md](docs/hackathon.md).
 
 ## Environment variables
 
@@ -119,3 +132,4 @@ python3 -I scripts/teleop/mode_check_selftest.py     # expect 11/11 passed
 
 Apache-2.0 (`LICENSE`). Upstream credits and the list of modified third-party files: `NOTICE`.
 `scripts/teleop/dex1_server/` keeps Unitree's BSD-3-Clause license for the code derived from `dex1_1_service`.
+`packages/dex1-rs485/` is Apache-2.0 and keeps its own `LICENSE` and `NOTICE` (attribution to Unitree's SDK for the frame layout).
