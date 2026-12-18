@@ -1,8 +1,8 @@
 """Transport for Unitree's official expansion box: one CH343 USB-serial port per RS485 channel, 6 Mbaud.
 
 The box turns the line around by itself, so this is plain serial: write the frame, read the reply. No driver is bundled.
-Port names: macOS `/dev/cu.usbmodem*` (USB 1a86:55ec, from the 2026-11-04 record), Linux `/dev/rcom_ch1|2` (the udev names
-from scripts/g1_box/install_box_autobind.sh) or `/dev/ttyCH343USB*`.
+Port names: macOS `/dev/cu.usbmodem*` (USB 1a86:55ec, from the 2026-11-04 record), Linux `/dev/rcom_ch1|2` (udev names you
+create yourself; no rule is bundled) or `/dev/ttyCH343USB*`.
 
 With port "auto" every candidate port is asked for the motor's state (a read-only query, it moves nothing). Exactly one
 answer is used; none or several is an error, because two hands that both answer as id 7 must not be mixed up.
@@ -24,7 +24,7 @@ BOX_VID, BOX_PIDS = 0x1A86, (0x55EC,)  # WCH CH343 "USB Dual_Serial"; 55e7 (UART
 LINUX_NAMED = "/dev/rcom_ch*"  # fixed names for CH1 (right) and CH2 (left)
 LINUX_RAW = "/dev/ttyCH343USB*"
 PORT_AUTO = "auto"
-PROBE_TRIES = 5  # on evo-x2 (2026-11-20) the first 2-3 queries after a cold open were once lost; later opens answered 40/40
+PROBE_TRIES = 5  # on a Linux PC (Ubuntu 24.04, 2026-11-20) the first 2-3 queries after a cold open were once lost; later opens answered 40/40
 REOPEN_SETTLE_S = 0.2  # a port closed and opened again at once once raised 'readiness to read but no data' (cause unknown)
 WARMUP_EXCHANGES = 3  # idle frames sent and dropped after opening; they move nothing
 VENDOR_OPEN_REQUEST = 0xC1  # WCH ch343 driver (CHIP_CH346C_M2): vendor request sent when a port is opened, value 0x01 | port << 8

@@ -60,8 +60,7 @@ the serial port is the only way to tell them apart, and each hand has its own po
 - **"No, the other hand closed"** in the calibration dialog means the ports are swapped: it sends "no" (the zero is not kept, the preflight
   fails) and writes a warning in the log. Then pick the other port for that hand.
 - **Motor error (MError)**: each card shows the last MError (hex; red when not 0) and, while one is non-zero on a connected hand, a banner
-  names the hand. Only the meaning of `0x8` is known here (unplug the box's AC adapter, wait 5 seconds, plug it in again; see the
-  gripper preflight docs); other codes are shown with "meaning not known here". The values come from the replies the hand sends while
+  names the hand. Only the meaning of `0x8` is known here (unplug the box's AC adapter, wait 5 seconds, plug it in again); other codes are shown with "meaning not known here". The values come from the replies the hand sends while
   it is being used; **nothing polls an idle hand**, so a hand that is not being talked to shows its last value.
 - **Steps on the page** (both pages): a bar at the top shows 1 Connect, 2 Setup (preflight), 3 Move, with the finished steps marked and the
   step to do now highlighted, and one line says what to do next. A locked card or button says why in a line under it (connect first, preflight
@@ -74,8 +73,8 @@ Not tied to the box: any other transport, or `--box-port`, gives the one-hand pa
 
 | OS | Names | Source |
 |---|---|---|
-| macOS | `/dev/cu.usbmodem*` (two hand channels, plus `usbmodem*A01` for the other device `55e7`, never a candidate) | measured 2026-11-20 (`11601`, `11603`, `11A01`). The numbers change with the USB port. Which one is CH1: `11603` showed q 0.098 and `11601` q 0.000, like evo-x2 showed for right (CH1) 0.10 and left (CH2) 0.00, so `11603` is probably CH1 (right): **inferred, not proven** |
-| Linux | `/dev/rcom_ch1` (right, CH1), `/dev/rcom_ch2` (left, CH2), or `/dev/ttyCH343USB*` | measured on evo-x2 (Ubuntu 24.04) |
+| macOS | `/dev/cu.usbmodem*` (two hand channels, plus `usbmodem*A01` for the other device `55e7`, never a candidate) | measured 2026-11-20 (`11601`, `11603`, `11A01`). The numbers change with the USB port. Which one is CH1: `11603` showed q 0.098 and `11601` q 0.000, like the Linux PC showed for right (CH1) 0.10 and left (CH2) 0.00, so `11603` is probably CH1 (right): **inferred, not proven** |
+| Linux | `/dev/rcom_ch1` (right, CH1), `/dev/rcom_ch2` (left, CH2), or `/dev/ttyCH343USB*` | measured on a Linux PC (Ubuntu 24.04) |
 
 The box also shows a second USB device, `1a86:55e7` (UART + SPI + I2C + JTAG). It is not a hand channel and is never
 a candidate.
@@ -84,8 +83,7 @@ a candidate.
 
 On macOS the box's `1a86:55ec` binds to Apple's generic CDC driver. That driver never sends the vendor request that WCH's Linux
 driver (`ch343.c`, chip type CH346C mode 2) sends when a port is opened: `bmRequestType 0x40, bRequest 0xC1, wValue 0x01 | port << 8`
-(and `0x02 | port << 8` on close). Without it the two ports stay silent and stop taking data after a few KB (the 2026-11-05 records in
-`rcom-exp-box-spec.md`, a file of the repository this package was copied from, not included here). `BoxTransport` sends the "open" request for both ports through pyusb and
+(and `0x02 | port << 8` on close). Without it the two ports stay silent and stop taking data after a few KB (measured on 2026-11-05; the record is not part of this repository). `BoxTransport` sends the "open" request for both ports through pyusb and
 libusb before it opens the serial ports (`box.enable_ports()`, macOS only; it needs no root). It stays in effect until the
 box is replugged, so repeating it is harmless. The request is copied from WCH's driver source, not from a Unitree or WCH document for this box.
 
@@ -99,18 +97,18 @@ connected you must name the port with `--box-port`. On macOS the port number doe
 one hand at a time, or try each port. Which `usbmodem` is CH1 is **unverified**.
 
 Each port is opened exclusively, so a second program (or a second GUI) on the same port fails at once instead of sharing the line.
-The first queries after opening a port were once lost on evo-x2, so the probe tries up to 5 times per port and the connection sends
+The first queries after opening a port were once lost on a Linux PC (Ubuntu 24.04), so the probe tries up to 5 times per port and the connection sends
 3 idle frames (they move nothing) before the first real exchange. The cause of the lost queries is unknown and these two
 measures are not proven to fix it.
 
 ## What was measured, and what was not
 
-Measured on 2026-11-20 on **evo-x2 (Linux)**, one right hand (and a left hand on the other channel), read-only, the hand was not moved:
+Measured on 2026-11-20 on **a Linux PC (Ubuntu 24.04)**, one right hand (and a left hand on the other channel), read-only, the hand was not moved:
 
 - `dex1 probe --transport box --box-port /dev/rcom_ch1` and `/dev/rcom_ch2`: `id=7 OK`, first byte about 1.7 ms, MError 0x0, 24.0-24.5 V.
 - `dex1 gui --transport box` over HTTP: connected ("via /dev/rcom_ch2"), live state shown, a move before the preflight refused, disconnect OK.
 - 48 of 48 replies in the reply-sequence test; auto-detect with both hands connected reported "more than one port answered" as designed.
-- After the Mac's "no answer", the same box and hands on evo-x2 with the official `gripper_preflight.sh` (both hands): motor detection found right (CH1) and left (CH2), states q 0.10 / 0.00, 29 / 28 C, MError 0x0 on both. So the box and both hands answer on Linux; the silence is specific to the Mac. (The run was stopped at the calibration question; no motion is recorded here.)
+- After the Mac's "no answer", the same box and hands on the Linux PC with a separate gripper check script that is not part of this package (both hands): motor detection found right (CH1) and left (CH2), states q 0.10 / 0.00, 29 / 28 C, MError 0x0 on both. So the box and both hands answer on Linux; the silence is specific to the Mac. (The run was stopped at the calibration question; no motion is recorded here.)
 - Automated tests with a fake serial port in front of the mock hand (`tests/test_box.py`), including the GUI preflight.
 
 Measured on 2026-11-20 on **a Mac** with the box connected (read-only, nothing moved):
@@ -118,7 +116,7 @@ Measured on 2026-11-20 on **a Mac** with the box connected (read-only, nothing m
 - The box shows as `/dev/cu.usbmodem11601` and `11603` (USB `1a86:55ec`, "USB Dual_Serial", the two hand channels) and `/dev/cu.usbmodem11A01` (`1a86:55e7`). The candidate filter picks the first two and leaves out `11A01`.
 - pyserial opened both ports at 6000000 baud without an error.
 - The install above (Python 3.12, `[box]`) worked on this Mac.
-- **Before the fix, no hand answered**: `dex1 probe --transport box` ended with "no hand answered as id 7", and 10 raw queries per port returned 0 bytes, with the same box, power and hands that answered on evo-x2.
+- **Before the fix, no hand answered**: `dex1 probe --transport box` ended with "no hand answered as id 7", and 10 raw queries per port returned 0 bytes, with the same box, power and hands that answered on the Linux PC.
 - **After the vendor "open" request** (sent once with `libusb`, a script outside the package), both ports returned id 7, and `dex1 probe --transport box --box-port` gave `id=7 OK`, 24.0-24.5 V, MError 0x0. So macOS runs these ports at 6 Mbaud once they are opened.
 - **With the code in the package** (`enable_ports()`, after replugging the box): `dex1 probe --transport box` with `auto` stopped with "more than one port answered as id 7: usbmodem11601, usbmodem11603" (both hands connected, as designed), and each port named with `--box-port` gave `id=7 OK` (`11601`: q 0.000, 32/28 C; `11603`: q 0.098, 33/29 C).
 
@@ -134,7 +132,7 @@ Measured on 2026-11-20 on **a Mac, a real hand moved through the GUI's HTTP inte
 Mac driver (read-only `ioreg` / `systemextensionsctl`, 2026-11-20):
 
 - The box's `1a86:55ec` is bound to Apple's generic CDC driver (`AppleUSBACMControl`). WCH's `cn.wch.CH34xVCPDriver` driver extension is installed and enabled on this Mac, but it is **not** the driver that bound this device.
-- On 2026-11-05 the same box on a Mac and on the G1 with the generic `cdc_acm` driver stopped accepting data after about 1.3 KB, and the WCH `ch343` driver fixed it on Linux (`rcom-exp-box-spec.md`, a record in the repository this package was copied from; it is not included here). So the generic driver is the **leading suspect** for the silence above. It is a suspicion: this has not been shown to be the cause of the missing answer.
+- On 2026-11-05 the same box on a Mac and on the G1 with the generic `cdc_acm` driver stopped accepting data after about 1.3 KB, and the WCH `ch343` driver fixed it on Linux (the record is not part of this repository). So the generic driver is the **leading suspect** for the silence above. It is a suspicion: this has not been shown to be the cause of the missing answer.
 - Whether any WCH macOS driver supports `55ec` is **unconfirmed**. WCH's package (`ch34xser_macos`) lists CH346 as supported, but nobody has installed it for this box.
 
 Replacing the Mac's WCH driver (2026-11-20, attempted, **did not work**):
@@ -144,7 +142,7 @@ Replacing the Mac's WCH driver (2026-11-20, attempted, **did not work**):
 - `systemextensionsctl uninstall` refuses while System Integrity Protection is on. Turning SIP off was not tried and is not recommended.
 - So on this Mac the box is still driven by Apple's generic driver, and it works with the vendor request above. Whether WCH's driver would also work was **not** found out.
 
-Measured on 2026-11-20 on **a Mac, both hands, the two-hand page in a browser** (`dex1 gui --transport box`; the user ran it and pasted the page text and log; hands free to move). Read from that paste:
+Measured on 2026-11-20 on **a Mac, both hands, the two-hand page in a browser** (`dex1 gui --transport box`; a person ran it and copied the page text and log; hands free to move). Read from that paste:
 
 - Connect (Both): Hand 1 on `/dev/cu.usbmodem11601`, Hand 2 on `/dev/cu.usbmodem11603`, both "connected: id 7" within 0.2 s of each other.
 - The preflight with Both ran **one hand after the other** (Hand 1 13:42:13.8 to 13:42:26.2, then Hand 2 to 13:42:38.5) and **passed on both**:
@@ -152,7 +150,7 @@ Measured on 2026-11-20 on **a Mac, both hands, the two-hand page in a browser** 
   - Hand 2: link 10/10 (2.0 ms), MError 0x0, 34/29 C, 24.0 V; auto zero from q -0.021 (offset -0.135 rad); calibration reading 0.001 rad (travel 0.114 rad); test move peak 0.474 rad, back to 0.123 rad.
 - After both passed, "Open" with Both started both hands at once (7.8 s each, from 0.141 and 0.123 rad to 5.100 rad). The page text was copied while they moved (q 4.284 and 4.285 rad, MError 0x0 on both, 24.0 and 24.5 V). **The paste ends there: how the move ended, and Close, are not recorded.** A screenshot taken afterwards (below) shows q 5.083 and 5.070 rad, near the 5.100 target, with the page at step 3; it does not show that the hands had stopped.
 - The page showed the three steps, the mid-move lock line ("locked while open runs") and one card per hand.
-- **Calibration question:** the person who ran it says (asked afterwards, 2026-11-20) they **looked at the hand** before answering. The log has the answer about 1.2 s after the closing stopped but not its content, so this rests on that statement. Which hand (right or left) sits on which port was not recorded, and it does not need to be: it differs from one setup to the next (the user, 2026-11-20), and the calibration question tells you each time.
+- **Calibration question:** the person who ran it says (asked afterwards, 2026-11-20) they **looked at the hand** before answering. The log has the answer about 1.2 s after the closing stopped but not its content, so this rests on that statement. Which hand (right or left) sits on which port was not recorded, and it does not need to be: it differs from one setup to the next (the person who ran it, 2026-11-20), and the calibration question tells you each time.
 
 
 ![The two-hand page after both preflights passed and Open was pressed with Both: Hand 1 q 5.083 rad, Hand 2 q 5.070 rad, MError 0x0 on both. Cropped; the log pane is cut off.](images/gui-two-hands-open.png)
@@ -161,7 +159,7 @@ Two-hand GUI, checked **without hardware** on 2026-11-20 (mock hands behind the 
 the whole suite is 122 passed) cover port choice per hand and the refusal of one port for two hands, "Both" refusing a move until both hands are
 ready, sequential connect / preflight with one question per hand, Stop ending a both-preflight before the second hand starts, and events
 naming their hand. The page's script was also run in jsdom against a mock two-hand server (suggested ports, connect both, two questions naming
-Hand 1 and Hand 2, open, the MError banner, the hand filter, the Japanese labels) and against the single-hand server. (The real-hand run above came after these checks; it was the user's, not run by Claude.)
+Hand 1 and Hand 2, open, the MError banner, the hand filter, the Japanese labels) and against the single-hand server. (The real-hand run above came after these checks; a person ran it by hand.)
 
 **Not verified:**
 
