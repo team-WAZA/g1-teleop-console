@@ -80,7 +80,7 @@ def cmd_console(cfg: Config, args) -> int:
             except EOFError:
                 io.say(t("input_closed"))
                 return 1
-            if len(stages) < 6 or not all(s.ok for s in stages):
+            if len(stages) != PREFLIGHT_STAGES or not all(s.ok for s in stages):
                 io.say(t("pf_start_failed"))
                 return 1
         Console(ctrl, cfg, io, log_on=args.log).loop()
