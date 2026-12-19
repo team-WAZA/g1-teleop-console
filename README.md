@@ -36,6 +36,7 @@ built on top of Unitree's [xr_teleoperate](https://github.com/unitreerobotics/xr
 - [docs/operation.md](docs/operation.md): standing start, hanging start, walking, stopping, emergencies, terminology
 - [docs/troubleshooting.md](docs/troubleshooting.md): messages and what they mean
 - [docs/hand-debug.md](docs/hand-debug.md): read and move a Dex1-1 hand from a laptop without teleop (`packages/dex1-rs485`)
+- [AGENTS.md](AGENTS.md): entry point for AI coding agents (what to read for which task, and the rules before moving a hand)
 
 ## What is here
 
